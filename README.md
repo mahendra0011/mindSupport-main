@@ -1,8 +1,10 @@
 # MindSupport
 
-MindSupport is a JavaScript-only, MongoDB-only mental wellness and counselling platform. It includes public counsellor discovery, role-based dashboards, counsellor verification, session scheduling, Google Meet support, WhatsApp-style secure chat, wellness tracking, resource articles/videos, notifications, payments, reviews, emergency support, and admin moderation.
+MindSupport is a JavaScript-only, MongoDB-only mental wellness and counselling platform. It includes public counsellor discovery, role-based dashboards, counsellor verification, session scheduling, Google Meet support, WhatsApp-style secure chat with image/PDF attachments, wellness tracking, resource articles/videos, notifications, payments, reviews, emergency support, and admin moderation.
 
 The project does not use TypeScript, Supabase, Gemini, or AI APIs. Lovable branding has also been removed. The browser favicon now matches the MindSupport navbar logo.
+
+Live deployment: [https://mindsupport-1.onrender.com/](https://mindsupport-1.onrender.com/)
 
 ## Tech Stack
 
@@ -32,7 +34,8 @@ The project does not use TypeScript, Supabase, Gemini, or AI APIs. Lovable brand
 - Counselling marketplace with professional profile cards, search/filter, one-time support package pricing, detailed profile pages, and separate session schedule page.
 - Session booking supports Google Meet, voice call, and in-person modes.
 - Users can chat only with counsellors they have booked.
-- Chat includes reply, edit, delete, reactions, attachments, and notification support.
+- Chat includes reply, edit, delete, emoji reactions, image/PDF attachments, pasted resource links, and notification support.
+- Deleted chat messages are removed from conversation views instead of being replaced with placeholder text.
 - Resource hub supports videos and article cards with thumbnails/fallback covers.
 - Emergency keyword handling and SOS records notify relevant roles.
 - MongoDB seed data creates useful launch data for Render and Atlas deployments.
@@ -115,10 +118,12 @@ mindSupport-main/
   src/
     assets/                    # Frontend image imports
     components/                # Shared React components
+    components/chat/           # Chat attachment previews and message attachment rendering
     components/reactbits/      # ReactBits-style UI components
     components/ui/             # shadcn/Radix primitives
     hooks/                     # Shared hooks
     lib/api.js                 # API client and auth storage
+    lib/chatAttachments.js     # Chat image/PDF validation and browser file reading
     lib/socket.js              # Socket.io client helper
     pages/
       AdminDashboard.jsx
@@ -280,6 +285,7 @@ To seed an admin at the same time, set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADM
 | Route | Access |
 | --- | --- |
 | `/` | Public home |
+| `/book` | Public counsellor marketplace alias |
 | `/login` | Public login |
 | `/signup` | Public user/counsellor signup |
 | `/resources` | Public resource hub |
@@ -311,9 +317,11 @@ To seed an admin at the same time, set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADM
 | `POST` | `/api/appointments` | Book session package/date/time |
 | `PUT` | `/api/appointments/:id` | Update appointment status |
 | `POST` | `/api/meet/create` | Resolve/open shared Google Meet link |
-| `POST` | `/api/messages` | Send chat message |
+| `GET` | `/api/messages` | List authenticated chat messages |
+| `POST` | `/api/messages` | Send text, image, PDF, or linked-resource chat message |
+| `PATCH` | `/api/messages/:id/read` | Mark a message as read |
 | `PATCH` | `/api/messages/:id` | Edit message |
-| `DELETE` | `/api/messages/:id` | Delete message |
+| `DELETE` | `/api/messages/:id` | Soft-delete and hide message |
 | `POST` | `/api/messages/:id/reactions` | React to message |
 | `GET` | `/api/resources` | List platform resources |
 | `GET` | `/api/resources/youtube` | Search YouTube videos through backend proxy |
@@ -335,6 +343,12 @@ Resources include:
 Article cards render thumbnails when available and use generated fallback covers when not. Seeded resources include thumbnail data.
 
 Set the backend-only `YOUTUBE_API_KEY` to enable live YouTube Data API results. If missing or failing, the backend returns curated fallback videos.
+
+## Secure Chat Attachments
+
+Users and counsellors can send text-only, attachment-only, or mixed chat messages. Supported file attachments are images and PDFs up to 5 MB. Image attachments render as previews in the chat bubble, PDF attachments render as downloadable/openable file chips, and pasted image/PDF URLs are recognized when possible.
+
+Deleted messages are filtered out of dashboard and message APIs, so the conversation does not display a "message deleted" placeholder.
 
 ## Google Meet
 

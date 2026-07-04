@@ -1,3 +1,14 @@
+import { body, validationResult } from "express-validator";
+
+const validate = (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ error: errors.array().map((e) => e.msg).join(". ") });
+    return;
+  }
+  next();
+};
+
 function getPackageDefaults(planId) {
   return {
     "one-time": { sessionsTotal: 1, minCadenceDays: 0, validityMonths: 1 },
@@ -83,12 +94,11 @@ export function registerPackageRoutes(app, context) {
     "/api/packages/purchase",
     asyncRoute(authRequired),
     requireRoles("user"),
+    body("counsellorId").notEmpty().trim().escape().withMessage("Counsellor ID is required"),
+    body("planId").notEmpty().trim().escape().withMessage("Plan ID is required"),
+    validate,
     asyncRoute(async (req, res) => {
       const { counsellorId, planId } = req.body || {};
-      if (!counsellorId || !planId) {
-        res.status(400).json({ error: "counsellorId and planId are required" });
-        return;
-      }
       const counsellor = await findCounsellor(counsellorId);
       if (!counsellor) {
         res.status(400).json({ error: "Counsellor not found" });
@@ -220,14 +230,18 @@ export function registerPackageRoutes(app, context) {
   app.patch(
     "/api/packages/:id/status",
     asyncRoute(authRequired),
+    body("status").isIn(["active", "completed", "expired", "cancelled"]).withMessage("Invalid status"),
+    validate,
     asyncRoute(async (req, res) => {
       const { status } = req.body || {};
-      if (!["active", "completed", "expired", "cancelled"].includes(status)) {
-        res.status(400).json({ error: "Invalid status" });
-        return;
-      }
-      const pkg = await UserPackage.findById(req.params.id);
+      const pkg = await UserPackage.findById(req.params.id).populate("user counsellor");
       if (!pkg) { res.status(404).json({ error: "Package not found" }); return; }
+      if (req.user.role === "user" && String(pkg.user?._id || pkg.user) !== String(req.user._id)) {
+        res.status(403).json({ error: "Forbidden" }); return;
+      }
+      if (req.user.role === "counsellor" && String(pkg.counsellor?._id || pkg.counsellor) !== String(req.user._id)) {
+        res.status(403).json({ error: "Forbidden" }); return;
+      }
       pkg.status = status;
       await pkg.save();
       res.json(normalizeUserPackage(pkg));
@@ -292,9 +306,16 @@ export function registerPackageRoutes(app, context) {
     "/api/intake/submit",
     asyncRoute(authRequired),
     requireRoles("user"),
+    body("fullName").notEmpty().trim().escape().withMessage("Full name is required"),
+    body("age").optional().isNumeric(),
+    body("gender").optional().trim().escape(),
+    body("occupation").optional().trim().escape(),
+    body("contactPhone").optional().trim().escape(),
+    body("concerns").optional().isArray(),
+    body("goals").optional().trim().escape(),
+    validate,
     asyncRoute(async (req, res) => {
       const { packageId, fullName, age, gender, occupation, contactPhone, emergencyContact, concerns, concernsDetail, previousTherapy, medicalHistory, medications, goals } = req.body || {};
-      if (!fullName) { res.status(400).json({ error: "Full name is required" }); return; }
       const existing = await IntakeForm.findOne({ user: req.user._id, packageId });
       if (existing) { res.status(409).json({ error: "Intake form already submitted for this package" }); return; }
       const intake = await IntakeForm.create({
@@ -322,11 +343,15 @@ export function registerPackageRoutes(app, context) {
   app.post(
     "/api/consent/submit",
     asyncRoute(authRequired),
+    body("dataPrivacyAccepted").isBoolean().withMessage("Data privacy acceptance is required"),
+    body("termsAccepted").isBoolean().withMessage("Terms acceptance is required"),
+    body("confidentialityAccepted").optional().isBoolean(),
+    body("emergencyProtocolAccepted").optional().isBoolean(),
+    validate,
     asyncRoute(async (req, res) => {
       const { dataPrivacyAccepted, termsAccepted, confidentialityAccepted, emergencyProtocolAccepted } = req.body || {};
       const existing = await ConsentForm.findOne({ user: req.user._id });
       if (existing) { res.status(409).json({ error: "Consent already provided" }); return; }
-      if (!dataPrivacyAccepted || !termsAccepted) { res.status(400).json({ error: "You must accept the privacy policy and terms" }); return; }
       const consent = await ConsentForm.create({
         user: req.user._id,
         dataPrivacyAccepted: !!dataPrivacyAccepted,

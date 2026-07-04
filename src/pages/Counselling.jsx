@@ -642,6 +642,8 @@ function CounsellorCard({ counsellor, booking, onView }) {
   const modes = counsellor.consultationModes?.length ? counsellor.consultationModes : ["google-meet", "voice-call", "in-person"];
   const imgUrl = avatarUrl(counsellor.name, counsellor.profilePhotoUrl);
   const categories = (counsellor.categories || []).slice(0, 3);
+  const isMentor = counsellor.counsellorType === "mentor";
+  const badgeLabel = counsellor.badge || (isMentor ? "Community Mentor" : "Verified Professional");
 
   return (
     <div className="group bg-white/[0.03] border border-white/[0.06] rounded-2xl overflow-hidden hover:border-violet-500/30 hover:bg-white/[0.05] transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-violet-500/5">
@@ -649,6 +651,16 @@ function CounsellorCard({ counsellor, booking, onView }) {
       <div className="relative h-56 bg-gradient-to-br from-violet-900/40 to-cyan-900/40 overflow-hidden">
         <img src={imgUrl} alt={counsellor.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0a0e1a] via-transparent to-transparent" />
+        <div className="absolute top-3 left-3">
+          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border backdrop-blur-sm ${
+            isMentor
+              ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+              : "bg-blue-500/20 text-blue-300 border-blue-500/30"
+          }`}>
+            <ShieldCheck className="h-3 w-3" />
+            {badgeLabel}
+          </span>
+        </div>
         <div className="absolute bottom-3 left-4 right-4 flex items-end justify-between">
           <div>
             <h3 className="text-lg font-bold text-white drop-shadow-lg">{counsellor.name}</h3>
@@ -688,8 +700,12 @@ function CounsellorCard({ counsellor, booking, onView }) {
 
         {/* Details */}
         <div className="flex items-center gap-3 text-xs text-slate-500">
-          <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{counsellor.clinicAddress ? `${counsellor.clinicAddress}${counsellor.city ? `, ${counsellor.city}` : ""}` : counsellor.location || "Online"}</span>
-          {counsellor.clinicName && (
+          {/* Location - hide for Community Mentors */}
+          {!isMentor && (
+            <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{counsellor.clinicAddress ? `${counsellor.clinicAddress}${counsellor.city ? `, ${counsellor.city}` : ""}` : counsellor.location || "Online"}</span>
+          )}
+          {/* Clinic name - show only for professionals (Licensed Therapists) */}
+          {!isMentor && counsellor.clinicName && (
             <span className="flex items-center gap-1 text-xs text-slate-500"><Building2 className="h-3 w-3" />{counsellor.clinicName}</span>
           )}
           <span className="flex items-center gap-1"><Languages className="h-3 w-3" />{languages[0]}</span>
@@ -835,18 +851,23 @@ function CounsellorProfile({ counsellor, loading, selectedPlanId, setSelectedPla
                           <span className="font-semibold text-amber-200">{avgRating.toFixed(1)}</span>
                           <span className="text-slate-500">({totalReviews})</span>
                         </span>
-                        <span className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-500/10 rounded-full border border-violet-500/20">
-                          <MapPin className="h-4 w-4 text-violet-400" />{counsellor.clinicAddress ? `${counsellor.clinicAddress}${counsellor.city ? `, ${counsellor.city}` : ""}` : counsellor.location || "Online"}
-                        </span>
+                        {/* Location - hide for Community Mentors */}
+                        {counsellor.counsellorType !== "mentor" && (
+                          <span className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-500/10 rounded-full border border-violet-500/20">
+                            <MapPin className="h-4 w-4 text-violet-400" />{counsellor.clinicAddress ? `${counsellor.clinicAddress}${counsellor.city ? `, ${counsellor.city}` : ""}` : counsellor.location || "Online"}
+                          </span>
+                        )}
                         <span className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-500/10 rounded-full border border-cyan-500/20">
                           <Clock3 className="h-4 w-4 text-cyan-400" />{counsellor.responseTime || "Within 24 hours"}
                         </span>
-                        {counsellor.clinicName && (
+                        {/* Clinic name - show only for professionals */}
+                        {counsellor.counsellorType !== "mentor" && counsellor.clinicName && (
                           <span className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-500/10 rounded-full border border-purple-500/20">
                             <Building2 className="h-4 w-4 text-purple-400" />{counsellor.clinicName}
                           </span>
                         )}
-                        {counsellor.clinicAddress && (
+                        {/* Clinic address - show only for professionals */}
+                        {counsellor.counsellorType !== "mentor" && counsellor.clinicAddress && (
                           <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
                             <MapPin className="h-4 w-4 text-purple-400" />
                             <span>{counsellor.clinicAddress}{counsellor.city ? `, ${counsellor.city}` : ""}</span>

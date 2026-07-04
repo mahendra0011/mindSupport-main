@@ -29,7 +29,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
-import { apiFetch } from "@/lib/api";
+import { api } from "@/lib/api";
 
 const moodOptions = [
   { value: 1, label: "Very Low", emoji: "😰" },
@@ -151,8 +151,8 @@ const MyWellness = () => {
   const loadWellnessData = useCallback(async () => {
     try {
       const [moods, latestAssessment] = await Promise.all([
-        apiFetch("/api/wellness/mood"),
-        apiFetch("/api/wellness/assessment"),
+        api.get("/api/wellness/mood").then(r => r.data),
+        api.get("/api/wellness/assessment").then(r => r.data),
       ]);
       setMoodEntries(Array.isArray(moods) ? moods : []);
       setAssessment(latestAssessment);
@@ -194,10 +194,7 @@ const MyWellness = () => {
   const submitMood = async (mood) => {
     setCurrentMood(mood);
     try {
-      const entry = await apiFetch("/api/wellness/mood", {
-        method: "POST",
-        body: JSON.stringify({ mood, note: moodNote }),
-      });
+      const { data: entry } = await api.post("/api/wellness/mood", { mood, note: moodNote });
       setMoodEntries((prev) => [...prev, entry]);
       setMoodNote("");
       toast({ title: "Mood saved", description: "Your private mood entry was added." });
@@ -222,10 +219,7 @@ const MyWellness = () => {
       return;
     }
     try {
-      const result = await apiFetch("/api/wellness/assessment", {
-        method: "POST",
-        body: JSON.stringify({ type: assessmentType, responses }),
-      });
+      const { data: result } = await api.post("/api/wellness/assessment", { type: assessmentType, responses });
       setAssessment(result);
       setResponses({});
       setAssessmentStep(0);
@@ -246,10 +240,7 @@ const MyWellness = () => {
 
   const requestEmergencySupport = async () => {
     try {
-      await apiFetch("/api/wellness/emergency", {
-        method: "POST",
-        body: JSON.stringify({ type: "sos", source: "wellness-emergency", message: "Wellness emergency SOS requested" }),
-      });
+      await api.post("/api/wellness/emergency", { type: "sos", source: "wellness-emergency", message: "Wellness emergency SOS requested" });
       toast({ title: "Emergency support sent", description: "Booked counsellors and platform admin were notified. Use the helplines below if this is urgent." });
     } catch (error) {
       toast({ variant: "destructive", title: "Emergency request failed", description: error?.message || "" });
@@ -296,7 +287,6 @@ const MyWellness = () => {
                 <TabsTrigger value="dashboard" className="rounded-lg data-[state=active]:bg-background">Dashboard</TabsTrigger>
                 <TabsTrigger value="assessment" className="rounded-lg data-[state=active]:bg-background">Risk Assessment</TabsTrigger>
                 <TabsTrigger value="mood" className="rounded-lg data-[state=active]:bg-background">Mood Tracking</TabsTrigger>
-                <TabsTrigger value="resources" className="rounded-lg data-[state=active]:bg-background">Resources</TabsTrigger>
                 <TabsTrigger value="emergency" className="rounded-lg data-[state=active]:bg-background">Emergency</TabsTrigger>
               </TabsList>
 
@@ -348,7 +338,6 @@ const MyWellness = () => {
                     <div className="space-y-3">
                       <QuickButton icon={Target} label="Take Risk Assessment" onClick={() => setActiveTab("assessment")} />
                       <QuickButton icon={Calendar} label="Counselling" onClick={() => { window.location.href = "/counselling"; }} />
-                      <QuickButton icon={BookOpen} label="Browse Resources" highlight onClick={() => setActiveTab("resources")} />
                       <QuickButton icon={AlertTriangle} label="Emergency Support" onClick={() => setActiveTab("emergency")} />
                     </div>
                   </WellnessPanel>
@@ -501,71 +490,6 @@ const MyWellness = () => {
                           <Badge className="bg-secondary text-secondary-foreground">{entry.mood}/5</Badge>
                         </div>
                       ))}
-                    </div>
-                  </div>
-                </WellnessPanel>
-              </TabsContent>
-
-              <TabsContent value="resources" className="dashboard-tab-motion">
-                <WellnessPanel>
-                  <PanelHeader icon={BookOpen} title="Resources" subtitle="Resources tailored to your current wellness needs" />
-                  <div className="mt-6 flex flex-wrap items-center gap-3">
-                    <Languages className="h-5 w-5 text-primary" />
-                    <Select value={selectedLanguage} onValueChange={setSelectedLanguage}>
-                      <SelectTrigger className="w-48 rounded-xl bg-background/80">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="en">English</SelectItem>
-                        <SelectItem value="hi">Hindi</SelectItem>
-                        <SelectItem value="ta">Tamil</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="mt-8 grid lg:grid-cols-2 gap-5">
-                    <div className="rounded-2xl border border-glass-border/25 bg-background/30 p-5">
-                      <h3 className="font-semibold mb-4">Recommended for You</h3>
-                      <div className="space-y-3">
-                        {(resourceCopy[selectedLanguage] || resourceCopy.en).map((item) => (
-                          <div key={item} className="flex items-center gap-2 text-foreground/80">
-                            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                            {item}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl border border-glass-border/25 bg-background/30 p-5">
-                      <h3 className="font-semibold mb-4">Quick Access</h3>
-                      <div className="space-y-3">
-                        <QuickButton icon={Languages} label="Change Language" onClick={cycleLanguage} />
-                        <QuickButton icon={Bell} label="Notification Settings" onClick={focusNotificationSettings} />
-                        <QuickButton icon={MessageCircle} label="Chat Support" onClick={() => { window.location.href = "/peer"; }} />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-6 rounded-2xl bg-slate-100 p-5 text-primary">
-                    <h3 className="font-semibold flex items-center gap-2"><Languages className="h-4 w-4" /> Multilingual Resources</h3>
-                    <div className="mt-3 space-y-2">
-                      <div className="flex items-center gap-2"><BookOpen className="h-4 w-4" /> Mindfulness Meditation Guides</div>
-                      <div className="flex items-center gap-2"><BookOpen className="h-4 w-4" /> English Stress Management Articles</div>
-                    </div>
-                  </div>
-
-                  <div id="notification-settings" className="mt-6 rounded-2xl bg-emerald-50 p-5 text-emerald-900">
-                    <h3 className="font-semibold flex items-center gap-2"><Bell className="h-4 w-4" /> Smart Notifications</h3>
-                    <div className="mt-5 space-y-4">
-                      {Object.entries(notifications).map(([key, enabled]) => (
-                        <div key={key} className="flex items-center justify-between gap-3">
-                          <span className="flex items-center gap-2 text-sm"><Bell className="h-4 w-4" /> {notificationLabels[key]}</span>
-                          <Button size="sm" variant={enabled ? "default" : "outline"} onClick={() => toggleNotification(key)}>{enabled ? "On" : "Off"}</Button>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="mt-6 rounded-xl bg-emerald-100 p-4 text-sm">
-                      <div className="font-semibold">Smart Features</div>
-                      <div className="mt-2">Crisis detection alerts, appointment scheduling notifications, mood pattern insights, and emergency response coordination.</div>
                     </div>
                   </div>
                 </WellnessPanel>

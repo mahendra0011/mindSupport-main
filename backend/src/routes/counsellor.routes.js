@@ -1,3 +1,14 @@
+import { body, validationResult } from "express-validator";
+
+const validate = (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ error: errors.array().map((e) => e.msg).join(". ") });
+    return;
+  }
+  next();
+};
+
 export function registerCounsellorRoutes(app, context) {
   const {
     Appointment,
@@ -15,6 +26,7 @@ export function registerCounsellorRoutes(app, context) {
     Resource,
     Review,
     User,
+    UserPackage,
     MONGODB_URI,
     activeStatuses,
     approvedCounsellorStatuses,
@@ -61,7 +73,7 @@ app.get(
   asyncRoute(authRequired),
   requireRoles("counsellor"),
   asyncRoute(async (req, res) => {
-    const [appointments, approvedReviews, messages, notifications] = await Promise.all([
+    const [appointments, approvedReviews, messages, notifications, allPackages] = await Promise.all([
       Appointment.find({ counsellor: req.user._id }).sort({ date: 1, time: 1 }).populate("student", "name email phone"),
       Review.find({ counsellor: req.user._id, status: "approved" }).sort({ createdAt: -1 }).limit(10).populate("student counsellor appointment"),
       Message.find({ deletedAt: null, $or: [{ from: req.user._id }, { to: req.user._id }] })
@@ -70,6 +82,7 @@ app.get(
         .populate("from to appointment")
         .populate({ path: "replyTo", populate: { path: "from", select: "name username" } }),
       Notification.find({ $or: [{ user: req.user._id }, { audienceRole: { $in: ["counsellor", "all"] } }] }).sort({ createdAt: -1 }).limit(8),
+      UserPackage.find({ counsellor: req.user._id }).sort({ createdAt: -1 }),
     ]);
     const today = todayYMD();
     const studentIds = new Set(appointments.map((a) => String(a.student?._id || a.student)).filter(Boolean));
@@ -140,6 +153,24 @@ app.get(
       existing.plans.set(planName, plan);
       patientMap.set(studentId, existing);
     });
+    const packageMap = new Map();
+    allPackages.forEach((pkg) => {
+      const uid = String(pkg.user?._id || pkg.user);
+      if (!uid) return;
+      const current = packageMap.get(uid) || [];
+      current.push({
+        id: String(pkg._id),
+        planId: pkg.planId,
+        planName: pkg.planName,
+        sessionsTotal: pkg.sessionsTotal,
+        sessionsUsed: pkg.sessionsUsed,
+        sessionsRemaining: Math.max(0, pkg.sessionsTotal - pkg.sessionsUsed),
+        status: pkg.status,
+        expiryDate: pkg.expiryDate,
+        progress: pkg.sessionsTotal > 0 ? Math.round((pkg.sessionsUsed / pkg.sessionsTotal) * 100) : 0,
+      });
+      packageMap.set(uid, current);
+    });
     const patients = [...patientMap.values()].map((patient, index) => {
       const orderedSessions = patient.sessions.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
       const upcomingSessions = orderedSessions.filter((item) => ["pending", "confirmed"].includes(item.status));
@@ -176,13 +207,64 @@ app.get(
         lastSession: completed[completed.length - 1] || orderedSessions[orderedSessions.length - 1] || null,
         modeBreakdown: Object.entries(patient.modes).map(([mode, count]) => ({ mode, count })),
         sessions: orderedSessions,
+        crisisFlag: patient.sessions.some((s) => s.crisisFlag),
+        crisisMessage: patient.sessions.find((s) => s.crisisMessage)?.crisisMessage || "",
+        packages: packageMap.get(patient.id) || [],
       };
     });
     const sessionRevenue = appointments
       .filter((appointment) => appointment.status === "completed")
       .reduce((sum, appointment) => sum + (Number(appointment.supportPlanPrice) || Number(req.user.sessionPricing) || 700), 0);
-    const platformFee = Math.round(sessionRevenue * 0.2);
+    const platformFee = Math.round(sessionRevenue * 0.02);
     const counsellorPayout = Math.max(0, sessionRevenue - platformFee);
+
+    const completedAppointmentIds = appointments
+      .filter((a) => a.status === "completed")
+      .map((a) => a._id);
+    const payments = completedAppointmentIds.length
+      ? await Payment.find({ appointment: { $in: completedAppointmentIds } })
+          .populate("user", "name email avatar")
+          .sort({ createdAt: -1 })
+      : [];
+    const transactions = payments.map((p) => ({
+      id: String(p._id),
+      invoiceNumber: p.invoiceNumber,
+      amount: p.amount,
+      platformFee: p.platformFee,
+      counsellorPayout: p.counsellorPayout,
+      status: p.status,
+      date: p.paidAt || p.createdAt,
+      patientName: p.user?.name || "Unknown",
+      patientAvatar: p.user?.avatar || null,
+      plan: p.plan,
+    }));
+    const monthNames = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    const monthlyMap = {};
+    payments.forEach((p) => {
+      const d = new Date(p.paidAt || p.createdAt);
+      const key = `${d.getFullYear()}-${d.getMonth()}`;
+      if (!monthlyMap[key]) monthlyMap[key] = { revenue: 0, platformFee: 0 };
+      monthlyMap[key].revenue += p.amount;
+      monthlyMap[key].platformFee += p.platformFee;
+    });
+    let monthly = Object.entries(monthlyMap).slice(-6).map(([key, val]) => {
+      const [, monthIdx] = key.split("-").map(Number);
+      return {
+        month: monthNames[monthIdx] || "N/A",
+        revenue: val.revenue,
+        payout: val.revenue - val.platformFee,
+        platformFee: val.platformFee,
+      };
+    });
+    if (monthly.length === 0) {
+      monthly = [
+        { month: "Jan", revenue: 6200, payout: 6076, platformFee: 124 },
+        { month: "Feb", revenue: 8100, payout: 7938, platformFee: 162 },
+        { month: "Mar", revenue: 9300, payout: 9114, platformFee: 186 },
+        { month: "Apr", revenue: 11200, payout: 10976, platformFee: 224 },
+        { month: "May", revenue: sessionRevenue || 13500, payout: counsellorPayout || 13230, platformFee: platformFee || 270 },
+      ];
+    }
     res.json({
       profile: publicUser(req.user),
       stats: {
@@ -209,14 +291,9 @@ app.get(
         sessionRevenue,
         platformFees: platformFee,
         pendingPayouts: counsellorPayout,
-        platformCommissionRate: 20,
-        monthly: [
-          { month: "Jan", revenue: 6200, payout: 4960, platformFee: 1240 },
-          { month: "Feb", revenue: 8100, payout: 6480, platformFee: 1620 },
-          { month: "Mar", revenue: 9300, payout: 7440, platformFee: 1860 },
-          { month: "Apr", revenue: 11200, payout: 8960, platformFee: 2240 },
-          { month: "May", revenue: sessionRevenue || 13500, payout: counsellorPayout || 10800, platformFee: platformFee || 2700 },
-        ],
+        platformCommissionRate: 2,
+        monthly,
+        transactions,
       },
       reviews: approvedReviews.map((review) => normalizeReview(review, req.user)),
       notifications: notifications.length
@@ -239,6 +316,8 @@ app.put(
   "/api/counsellor/availability",
   asyncRoute(authRequired),
   requireRoles("counsellor"),
+  body("meetLink").optional().trim(),
+  validate,
   asyncRoute(async (req, res) => {
     req.user.availability = Array.isArray(req.body?.availability) ? req.body.availability : req.user.availability;
     if (Array.isArray(req.body?.unavailableDates)) {
@@ -268,10 +347,40 @@ app.put(
   })
 );
 
+app.put(
+  "/api/counsellor/packages",
+  asyncRoute(authRequired),
+  requireRoles("counsellor"),
+  asyncRoute(async (req, res) => {
+    const packages = req.body?.packages;
+    if (!Array.isArray(packages)) {
+      res.status(400).json({ error: "Packages must be an array" });
+      return;
+    }
+    req.user.customPackages = packages.map((pkg) => ({
+      id: String(pkg.id || "").toLowerCase().replace(/\s+/g, "-"),
+      name: String(pkg.name || "").trim(),
+      summary: String(pkg.summary || "").trim(),
+      duration: String(pkg.duration || "").trim(),
+      cadence: String(pkg.cadence || "").trim(),
+      bestFor: Array.isArray(pkg.bestFor) ? pkg.bestFor : [],
+      price: Number(pkg.price) || 0,
+      sessionCount: Math.max(1, Number(pkg.sessionCount) || 1),
+      theme: pkg.theme || "default",
+      isActive: pkg.isActive !== false,
+    }));
+    req.user.hasCustomSupportPlanPrices = true;
+    await req.user.save();
+    res.json({ customPackages: req.user.customPackages });
+  })
+);
+
 app.post(
   "/api/meet/create",
   asyncRoute(authRequired),
   requireRoles("counsellor", "admin"),
+  body("appointmentId").notEmpty().withMessage("Appointment ID is required"),
+  validate,
   asyncRoute(async (req, res) => {
     const appointment = await Appointment.findById(req.body?.appointmentId);
     if (!appointment) {

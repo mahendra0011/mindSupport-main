@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/components/ui/use-toast";
 import { api } from "@/lib/api";
-import { BookOpen, Filter, Languages, Search, Video, FileText, Bookmark, Headphones, Play, Pause, Clock, ChevronDown, ChevronUp, Sparkles, Heart, ArrowRight, Volume2 } from "lucide-react";
+import { BookOpen, Filter, Languages, Search, Video, FileText, Bookmark, Headphones, Play, Pause, Clock, ChevronDown, ChevronUp, Sparkles, Heart, ArrowRight, Volume2, File } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 function buildQuery(params) {
     const q = new URLSearchParams();
@@ -222,8 +222,10 @@ const ResourceHub = () => {
         return resources.filter((r) => r.category.toLowerCase().includes(lastCategory.toLowerCase())).slice(0, 6);
     }, [resources, lastCategory]);
     const videos = useMemo(() => resources.filter((r) => r.type === "video"), [resources]);
-    const articles = useMemo(() => resources.filter((r) => r.type === "article"), [resources]);
+    const articles = useMemo(() => resources.filter((r) => r.type === "article" || r.type === "blog"), [resources]);
     const audiobooks = useMemo(() => resources.filter((r) => r.type === "audiobook"), [resources]);
+    const audio = useMemo(() => resources.filter((r) => r.type === "audio"), [resources]);
+    const pdfs = useMemo(() => resources.filter((r) => r.type === "pdf"), [resources]);
     function handlePlayAudio(resource) {
         if (playingAudio === resource.id) {
             setPlayingAudio(null);
@@ -248,14 +250,14 @@ const ResourceHub = () => {
                   <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-primary/15">
                     <BookOpen className="h-4 w-4 text-primary" />
                   </span>
-                  <span className="text-xs uppercase tracking-[0.2em] font-semibold text-primary/70">Wellness Library</span>
+                  <span className="text-xs uppercase tracking-[0.2em] font-semibold text-primary/70">Resource Library</span>
                 </div>
                 <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight">
                   Psychoeducational
                   <span className="block text-transparent bg-clip-text bg-gradient-to-r from-primary to-secondary">Resource Hub</span>
                 </h1>
                 <p className="text-foreground/70 mt-3 text-base leading-relaxed max-w-xl">
-                  Discover videos, articles, and audiobooks curated for your mental wellness journey — from stress and sleep to confidence and relationships.
+                   Discover videos, articles, audiobooks, audio, PDFs, and blogs curated for your mental wellness journey — from stress and sleep to confidence and relationships.
                 </p>
                 <div className="flex flex-wrap gap-3 mt-5">
                   <Button className="gap-2 shadow-lg shadow-primary/20" onClick={() => document.getElementById("filter-section")?.scrollIntoView({ behavior: "smooth" })}>
@@ -275,6 +277,8 @@ const ResourceHub = () => {
                   { label: "Videos", icon: Video, count: videos.length, color: "from-blue-500/15 to-blue-500/5 border-blue-500/20 text-blue-500" },
                   { label: "Articles", icon: FileText, count: articles.length, color: "from-amber-500/15 to-amber-500/5 border-amber-500/20 text-amber-500" },
                   { label: "Audiobooks", icon: Headphones, count: audiobooks.length, color: "from-violet-500/15 to-violet-500/5 border-violet-500/20 text-violet-500" },
+                  { label: "Audio", icon: Volume2, count: audio.length, color: "from-emerald-500/15 to-emerald-500/5 border-emerald-500/20 text-emerald-500" },
+                  { label: "PDFs", icon: File, count: pdfs.length, color: "from-rose-500/15 to-rose-500/5 border-rose-500/20 text-rose-500" },
                 ].map((s) => (
                   <div key={s.label} className={`flex items-center gap-2 rounded-2xl border bg-gradient-to-br ${s.color} px-4 py-2.5`}>
                     <s.icon className="h-4 w-4" />
@@ -325,9 +329,12 @@ const ResourceHub = () => {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">All Types</SelectItem>
-                      <SelectItem value="video">Videos</SelectItem>
-                      <SelectItem value="article">Articles</SelectItem>
-                      <SelectItem value="audiobook">Audiobooks</SelectItem>
+                       <SelectItem value="video">Videos</SelectItem>
+                       <SelectItem value="article">Articles</SelectItem>
+                       <SelectItem value="audiobook">Audiobooks</SelectItem>
+                       <SelectItem value="audio">Audio</SelectItem>
+                       <SelectItem value="pdf">PDFs</SelectItem>
+                       <SelectItem value="blog">Blogs</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -441,13 +448,23 @@ const ResourceHub = () => {
                 Audiobooks
                 <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-foreground/10">{audiobooks.length}</span>
               </TabsTrigger>
+              <TabsTrigger value="audio" className="rounded-xl data-[state=active]:shadow-sm gap-1.5">
+                <Volume2 className="h-3.5 w-3.5" />
+                Audio
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-foreground/10">{audio.length}</span>
+              </TabsTrigger>
+              <TabsTrigger value="pdf" className="rounded-xl data-[state=active]:shadow-sm gap-1.5">
+                <File className="h-3.5 w-3.5" />
+                PDFs
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-foreground/10">{pdfs.length}</span>
+              </TabsTrigger>
             </TabsList>
 
             <TabsContent value="all" className="mt-5">
               <ResourceGrid items={resources} loading={loading} playingAudio={playingAudio} onPlayAudio={handlePlayAudio} />
             </TabsContent>
 
-            {["video", "article", "audiobook"].map((t) => (<TabsContent key={t} value={t} className="mt-5">
+            {["video", "article", "audiobook", "audio", "pdf", "blog"].map((t) => (<TabsContent key={t} value={t} className="mt-5">
                 <ResourceGrid items={resources.filter((r) => r.type === t)} loading={loading} typeLabel={t} playingAudio={playingAudio} onPlayAudio={handlePlayAudio} />
               </TabsContent>))}
           </Tabs>
@@ -472,8 +489,8 @@ function ResourceGrid({ items, loading, typeLabel, playingAudio, onPlayAudio }) 
           </div>);
     }
     if (items.length === 0) {
-        const iconMap = { video: Video, article: FileText, audiobook: Headphones };
-        const labelMap = { video: "videos", article: "articles", audiobook: "audiobooks" };
+        const iconMap = { video: Video, article: FileText, audiobook: Headphones, audio: Volume2, pdf: File, blog: FileText };
+        const labelMap = { video: "videos", article: "articles", audiobook: "audiobooks", audio: "audio", pdf: "PDFs", blog: "blogs" };
         const IconComp = iconMap[typeLabel] || BookOpen;
         const label = labelMap[typeLabel] || "resources";
         return (<div className="flex flex-col items-center justify-center py-16 text-center">
@@ -488,6 +505,8 @@ function ResourceGrid({ items, loading, typeLabel, playingAudio, onPlayAudio }) 
         {items.map((r) => {
             if (r.type === "video") return <VideoCard key={r.id} resource={r} />;
             if (r.type === "audiobook") return <AudiobookCard key={r.id} resource={r} isPlaying={playingAudio === r.id} onPlay={() => onPlayAudio(r)} />;
+            if (r.type === "audio") return <AudiobookCard key={r.id} resource={r} isPlaying={playingAudio === r.id} onPlay={() => onPlayAudio(r)} />;
+            if (r.type === "pdf") return <ArticleCard key={r.id} resource={r} />;
             return <ArticleCard key={r.id} resource={r} />;
         })}
       </div>);
@@ -534,18 +553,26 @@ function VideoCard({ resource: r }) {
       </Card>);
 }
 
+function resourceTypeMeta(type) {
+  if (type === "pdf") return { icon: File, label: "PDF" };
+  if (type === "blog") return { icon: FileText, label: "Blog" };
+  if (type === "article") return { icon: FileText, label: "Article" };
+  return { icon: FileText, label: type?.charAt(0).toUpperCase() + type?.slice(1) || "Resource" };
+}
+
 function ArticleCard({ resource: r }) {
-    const thumbnail = getResourceThumbnail(r);
+    const thumb = getResourceThumbnail(r);
     const [imageFailed, setImageFailed] = useState(false);
+    const { icon: TypeIcon, label: typeLabel } = resourceTypeMeta(r.type);
     return (<Card className="group overflow-hidden glass-card border-glass-border/30 hover:shadow-xl hover:-translate-y-0.5 transition-all duration-300">
         <div className="aspect-video relative overflow-hidden">
-          {thumbnail && !imageFailed ? (<>
-              <img src={thumbnail} alt={r.title} loading="lazy" className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500" onError={() => setImageFailed(true)} />
+          {thumb && !imageFailed ? (<>
+              <img src={thumb} alt={r.title} loading="lazy" className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500" onError={() => setImageFailed(true)} />
               <div className="absolute inset-0 bg-gradient-to-t from-background/95 via-background/30 to-transparent" />
               <div className="absolute bottom-3 left-3 right-3">
                 <Badge className="border-white/10 bg-background/60 text-foreground backdrop-blur-sm gap-1 mb-1.5">
-                  <FileText className="h-3 w-3" />
-                  Article
+                  <TypeIcon className="h-3 w-3" />
+                  {typeLabel}
                 </Badge>
                 <p className="text-xs font-semibold text-white/80 drop-shadow">{r.category || "Wellness"}</p>
               </div>
@@ -555,9 +582,9 @@ function ArticleCard({ resource: r }) {
               <div className="relative flex h-full flex-col justify-between p-4">
                 <div className="flex items-center justify-between">
                   <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-background/40 text-primary backdrop-blur-sm">
-                    <FileText className="h-5 w-5" />
+                    <TypeIcon className="h-5 w-5" />
                   </span>
-                  <Badge className="border-white/10 bg-background/50 text-foreground backdrop-blur-sm text-[10px]">Article</Badge>
+                  <Badge className="border-white/10 bg-background/50 text-foreground backdrop-blur-sm text-[10px]">{typeLabel}</Badge>
                 </div>
                 <div>
                   <p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-foreground/60">{r.category || "Wellness"}</p>

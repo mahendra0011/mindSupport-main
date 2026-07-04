@@ -1181,8 +1181,6 @@ async function getCollectionCounts() {
 
 async function seedDatabase() {
   await ensureMongoCollections();
-  await Resource.deleteMany({ type: "audio" });
-
   for (const resource of curatedResources) {
     const seededResource = {
       ...resource,

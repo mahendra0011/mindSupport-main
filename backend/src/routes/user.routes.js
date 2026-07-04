@@ -1,3 +1,14 @@
+import { body, validationResult } from "express-validator";
+
+const validate = (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ error: errors.array().map((e) => e.msg).join(". ") });
+    return;
+  }
+  next();
+};
+
 export function registerUserRoutes(app, context) {
   const {
     Appointment,
@@ -15,6 +26,7 @@ export function registerUserRoutes(app, context) {
     Resource,
     Review,
     User,
+    UserPackage,
     MONGODB_URI,
     activeStatuses,
     approvedCounsellorStatuses,
@@ -59,8 +71,8 @@ app.get(
   asyncRoute(authRequired),
   requireRoles("user"),
   asyncRoute(async (req, res) => {
-    const [appointments, moods, latestAssessment, resources, counsellors, journals, messages, payments, notifications] = await Promise.all([
-      Appointment.find({ student: req.user._id }).sort({ date: 1, time: 1 }).populate("counsellor", "name email specialization"),
+    const [appointments, moods, latestAssessment, resources, counsellors, journals, messages, payments, notifications, packages] = await Promise.all([
+      Appointment.find({ student: req.user._id }).sort({ date: 1, time: 1 }).populate("counsellor", "name email specialization clinicName clinicAddress city"),
       MoodEntry.find({ user: req.user._id }).sort({ date: -1 }).limit(14),
       Assessment.findOne({ user: req.user._id }).sort({ createdAt: -1 }),
       Resource.find().sort({ createdAt: -1 }).limit(6),
@@ -73,7 +85,15 @@ app.get(
         .populate({ path: "replyTo", populate: { path: "from", select: "name username" } }),
       Payment.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(8),
       Notification.find({ $or: [{ user: req.user._id }, { audienceRole: { $in: ["user", "all"] } }] }).sort({ createdAt: -1 }).limit(8),
+      UserPackage.find({ user: req.user._id }).sort({ createdAt: -1 }).populate("counsellor", "name email"),
     ]);
+    const now = new Date();
+    for (const pkg of packages) {
+      if (pkg.status === "active" && pkg.expiryDate && new Date(pkg.expiryDate) < now) {
+        pkg.status = "expired";
+        await pkg.save();
+      }
+    }
     const upcoming = appointments.filter((a) => !["cancelled", "completed", "declined"].includes(a.status));
     const today = todayYMD();
     const wellnessStreak = Math.max(3, Math.min(21, moods.length + upcoming.length + 2));
@@ -140,6 +160,27 @@ app.get(
         sleepQuality: 72,
       },
       journal: journals.map(normalizeJournal),
+      packages: packages.map((pkg) => {
+        const sessionsUsed = pkg.sessionsUsed || 0;
+        const sessionsTotal = pkg.sessionsTotal || 1;
+        return {
+          id: String(pkg._id),
+          counsellorId: String(pkg.counsellor?._id || pkg.counsellor),
+          counsellorName: pkg.counsellor?.name || "",
+          planId: pkg.planId,
+          planName: pkg.planName,
+          sessionsUsed,
+          sessionsTotal,
+          sessionsRemaining: Math.max(0, sessionsTotal - sessionsUsed),
+          minCadenceDays: pkg.minCadenceDays,
+          expiryDate: pkg.expiryDate,
+          status: pkg.status,
+          price: pkg.price,
+          lastSessionDate: pkg.lastSessionDate,
+          progress: Math.round((sessionsUsed / sessionsTotal) * 100),
+          createdAt: pkg.createdAt,
+        };
+      }),
       habits: [
         { name: "Sleep", value: "7h 20m", progress: 74 },
         { name: "Meditation", value: "4 days", progress: 57 },
@@ -183,13 +224,15 @@ app.post(
   "/api/journals",
   asyncRoute(authRequired),
   requireRoles("user"),
+  body("content").trim().isLength({ min: 1 }).withMessage("Journal content is required").escape(),
+  body("title").optional().trim().escape(),
+  body("mood").optional().trim().escape(),
+  body("gratitude").optional().trim().escape(),
+  body("trigger").optional().trim().escape(),
+  validate,
   asyncRoute(async (req, res) => {
-    const content = String(req.body?.content || "").trim();
-    if (!content) {
-      res.status(400).json({ error: "Journal content is required" });
-      return;
-    }
     const sharedWithCounsellor = Boolean(req.body?.sharedWithCounsellor);
+    const content = String(req.body?.content || "").trim();
     const entry = await Journal.create({
       user: req.user._id,
       title: String(req.body?.title || "Private journal entry").trim().slice(0, 80) || "Private journal entry",
@@ -216,6 +259,12 @@ app.patch(
   "/api/journals/:id",
   asyncRoute(authRequired),
   requireRoles("user", "admin"),
+  body("content").optional().trim().escape(),
+  body("title").optional().trim().escape(),
+  body("mood").optional().trim().escape(),
+  body("gratitude").optional().trim().escape(),
+  body("trigger").optional().trim().escape(),
+  validate,
   asyncRoute(async (req, res) => {
     const query = req.user.role === "admin" ? { _id: req.params.id } : { _id: req.params.id, user: req.user._id };
     const entry = await Journal.findOne(query);

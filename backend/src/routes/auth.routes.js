@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { body, validationResult } from "express-validator";
-import { sendOtpEmail, sendWelcomeEmail } from "../services/emailService.js";
+import { sendBrevoEmail, sendOtpEmail, sendWelcomeEmail } from "../services/emailService.js";
 import { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_CALLBACK_URL, CLIENT_ORIGIN } from "../config/env.js";
 
 const validate = (req, res, next) => {
@@ -67,6 +67,8 @@ export function registerAuthRoutes(app, context) {
     refreshCounsellorRating,
     requireRoles,
     scoreAssessment,
+    jwt,
+    JWT_SECRET,
     signToken,
     signRefreshToken,
     setTokenCookie,
@@ -100,26 +102,6 @@ app.post(
     const requestedRole = normalizeRole(req.body?.role || req.body?.accountType || "user");
     if (!["user", "counsellor"].includes(requestedRole)) {
       res.status(400).json({ error: "Signup allows only user or counsellor accounts" });
-      return;
-    }
-    if (!name || !email || !password) {
-      res.status(400).json({ error: "Name, email and password are required" });
-      return;
-    }
-    if (String(password).length < 8) {
-      res.status(400).json({ error: "Password must be at least 8 characters" });
-      return;
-    }
-    if (!/[A-Z]/.test(password)) {
-      res.status(400).json({ error: "Password must contain an uppercase letter" });
-      return;
-    }
-    if (!/[a-z]/.test(password)) {
-      res.status(400).json({ error: "Password must contain a lowercase letter" });
-      return;
-    }
-    if (!/[0-9]/.test(password)) {
-      res.status(400).json({ error: "Password must contain a number" });
       return;
     }
     const requestedUsername = await makeUniqueUsername(req.body?.username || name || email);
@@ -288,7 +270,6 @@ app.post(
 
     if (!knownDevice && user.loginHistory?.length > 0) {
       try {
-        const { sendBrevoEmail } = await import("../services/emailService.js");
         await sendBrevoEmail({
           to: user.email,
           subject: "New login to your MindSupport account",
@@ -333,14 +314,19 @@ app.get("/api/auth/me", asyncRoute(authRequired), (req, res) => {
   res.json({ user: publicUser(req.user) });
 });
 
-app.post("/api/auth/logout", (_req, res) => {
+app.post("/api/auth/logout", asyncRoute(authRequired), asyncRoute(async (req, res) => {
+  req.user.refreshToken = "";
+  req.user.refreshTokenExpiresAt = undefined;
+  await req.user.save();
   clearTokenCookie(res);
   res.json({ message: "Signed out" });
-});
+}));
 
 app.post(
   "/api/auth/otp/request",
   asyncRoute(authRequired),
+  body("channel").optional().isIn(["email", "phone"]).withMessage("Channel must be email or phone"),
+  validate,
   asyncRoute(async (req, res) => {
     const channel = req.body?.channel === "phone" && req.user.phone ? "phone" : "email";
     const destination = channel === "phone" ? req.user.phone : req.user.email;
@@ -375,12 +361,10 @@ app.post(
 app.post(
   "/api/auth/otp/verify",
   asyncRoute(authRequired),
+  body("code").matches(/^\d{6}$/).withMessage("Enter the 6 digit OTP"),
+  validate,
   asyncRoute(async (req, res) => {
     const code = String(req.body?.code || "").trim();
-    if (!/^\d{6}$/.test(code)) {
-      res.status(400).json({ error: "Enter the 6 digit OTP" });
-      return;
-    }
     const otp = await OtpVerification.findOne({
       user: req.user._id,
       consumedAt: { $exists: false },
@@ -458,6 +442,7 @@ app.get("/api/auth/google/callback", asyncRoute(async (req, res) => {
     if (!user) {
       // Create new user from Google profile
       const requestedUsername = await makeUniqueUsername(googleName);
+      const placeholderHash = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), 10);
       user = await User.create({
         name: googleName,
         username: requestedUsername,
@@ -467,6 +452,7 @@ app.get("/api/auth/google/callback", asyncRoute(async (req, res) => {
         profilePhotoUrl: googlePicture,
         otpVerified: true,
         otpVerifiedAt: new Date(),
+        passwordHash: placeholderHash,
       });
     }
 
@@ -479,8 +465,7 @@ app.get("/api/auth/google/callback", asyncRoute(async (req, res) => {
 
     const token = signToken(user);
     setTokenCookie(res, token);
-    const redirectUrl = `${CLIENT_ORIGIN}/auth/google/success?token=${token}&refreshToken=${refreshToken}`;
-    res.redirect(redirectUrl);
+    res.redirect(`${CLIENT_ORIGIN}/auth/google/success#token=${token}&refreshToken=${refreshToken}`);
   } catch (error) {
     console.error("[auth] Google OAuth error:", error);
     res.redirect(`${CLIENT_ORIGIN}/login?error=google_auth_failed`);
@@ -494,10 +479,19 @@ app.post(
   validate,
   asyncRoute(async (req, res) => {
     const { refreshToken } = req.body;
-    const user = await User.findOne({
-      refreshTokenExpiresAt: { $gt: new Date() },
-    });
-    if (!user || !user.refreshToken) {
+    let decoded;
+    try {
+      decoded = jwt.verify(refreshToken, JWT_SECRET);
+    } catch {
+      res.status(401).json({ error: "Invalid refresh token" });
+      return;
+    }
+    if (!decoded || !decoded.sub) {
+      res.status(401).json({ error: "Invalid refresh token" });
+      return;
+    }
+    const user = await User.findById(decoded.sub);
+    if (!user || !user.refreshToken || !user.refreshTokenExpiresAt || user.refreshTokenExpiresAt < new Date()) {
       res.status(401).json({ error: "Invalid or expired refresh token" });
       return;
     }
@@ -543,7 +537,6 @@ app.post(
     const resetUrl = `${CLIENT_ORIGIN}/reset-password?token=${resetToken}&email=${encodeURIComponent(email)}`;
 
     try {
-      const { sendBrevoEmail } = await import("../services/emailService.js");
       await sendBrevoEmail({
         to: email,
         subject: "Reset your MindSupport password",
@@ -566,6 +559,7 @@ app.post(
 app.post(
   "/api/auth/reset-password",
   body("token").notEmpty().withMessage("Reset token is required"),
+  body("email").isEmail().withMessage("Valid email is required").normalizeEmail(),
   body("password")
     .isLength({ min: 8 }).withMessage("Password must be at least 8 characters")
     .matches(/[A-Z]/).withMessage("Password must contain an uppercase letter")
@@ -574,7 +568,9 @@ app.post(
   validate,
   asyncRoute(async (req, res) => {
     const { token, password } = req.body;
+    const email = String(req.body.email || "").toLowerCase();
     const user = await User.findOne({
+      email,
       resetPasswordExpiresAt: { $gt: new Date() },
     });
     if (!user || !user.resetPasswordToken) {
@@ -601,6 +597,26 @@ app.post(
 app.put(
   "/api/users/me",
   asyncRoute(authRequired),
+  body("name").optional().trim().escape(),
+  body("phone").optional().trim().escape(),
+  body("bio").optional().trim().escape(),
+  body("specialization").optional().trim().escape(),
+  body("licenseNumber").optional().trim().escape(),
+  body("meetLink").optional().trim(),
+  body("location").optional().trim().escape(),
+  body("education").optional().trim().escape(),
+  body("responseTime").optional().trim().escape(),
+  body("profilePhotoUrl").optional().trim(),
+  body("linkedin").optional().trim().escape(),
+  body("clinicName").optional().trim().escape(),
+  body("clinicAddress").optional().trim().escape(),
+  body("clinicMapLink").optional().trim(),
+  body("city").optional().trim().escape(),
+  body("gender").optional().trim().escape(),
+  body("emergencyContactName").optional().trim().escape(),
+  body("emergencyContactPhone").optional().trim().escape(),
+  body("emergencyContactRelation").optional().trim().escape(),
+  validate,
   asyncRoute(async (req, res) => {
     const allowed = [
       "name",

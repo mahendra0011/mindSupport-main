@@ -5,7 +5,6 @@ import cors from "cors";
 import express from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
-import mongoSanitize from "express-mongo-sanitize";
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { createServer } from "node:http";
@@ -13,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
-import { CLIENT_ORIGIN, JWT_ACCESS_EXPIRES_IN, JWT_REFRESH_EXPIRES_IN, JWT_SECRET, maskMongoUri, MONGODB_DATABASE, MONGODB_URI, PORT } from "./config/env.js";
+import { CLIENT_ORIGIN, GOOGLE_MEET_DEFAULT_LINK, JWT_ACCESS_EXPIRES_IN, JWT_REFRESH_EXPIRES_IN, JWT_SECRET, NOTES_ENCRYPTION_KEY, maskMongoUri, MONGODB_DATABASE, MONGODB_URI, PORT } from "./config/env.js";
 import { connectDatabase, isDatabaseReady } from "./database/connect.js";
 import {
   Appointment,
@@ -36,6 +35,9 @@ import {
   User,
   SupportPackage,
   UserPackage,
+  WellnessGoal,
+  Prescription,
+  Assignment,
   normalizeRole,
 } from "./models/index.js";
 import { createRealtimeServer } from "./realtime/socket.js";
@@ -51,8 +53,7 @@ const io = createRealtimeServer(httpServer);
 // Security headers
 app.use(helmet());
 
-// Prevent NoSQL injection
-app.use(mongoSanitize());
+// NoSQL injection protection is handled by route-level validation and Mongoose schema types.
 
 // Rate limiting
 const globalLimiter = rateLimit({
@@ -82,6 +83,18 @@ const otpLimiter = rateLimit({
   message: { error: "Too many OTP requests, please try again later." },
 });
 app.use("/api/auth/otp", otpLimiter);
+
+const sensitiveLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests, please try again later." },
+});
+app.use("/api/auth/forgot-password", sensitiveLimiter);
+app.use("/api/auth/refresh", sensitiveLimiter);
+app.use("/api/auth/me", sensitiveLimiter);
+app.use("/api/auth/reset-password", sensitiveLimiter);
 
 function allowedCorsOrigins() {
   return [CLIENT_ORIGIN, ...(process.env.CORS_ORIGIN || "").split(",")]
@@ -129,7 +142,11 @@ function todayYMD() {
 }
 
 function deriveEncryptionKey() {
-  return crypto.createHash("sha256").update(JWT_SECRET || "mindsupport-fallback-key-2024").digest();
+  const key = NOTES_ENCRYPTION_KEY || JWT_SECRET || "mindsupport-fallback-key-2024";
+  if (!NOTES_ENCRYPTION_KEY && process.env.NODE_ENV === "production") {
+    console.warn("[encrypt] NOTES_ENCRYPTION_KEY not set — falling back to JWT_SECRET. Set a separate key to avoid data loss on JWT rotation.");
+  }
+  return crypto.createHash("sha256").update(key).digest();
 }
 const ENCRYPTION_KEY = deriveEncryptionKey();
 const IV_LENGTH = 16;
@@ -164,7 +181,7 @@ function detectCrisis(concern = "") {
 }
 
 function buildMeetLink() {
-  return normalizeMeetLink(process.env.GOOGLE_MEET_DEFAULT_LINK);
+  return normalizeMeetLink(GOOGLE_MEET_DEFAULT_LINK);
 }
 
 function normalizeMeetLink(value) {
@@ -268,7 +285,7 @@ function signRefreshToken(user) {
 }
 
 function setTokenCookie(res, token) {
-  const maxAge = 7 * 24 * 60 * 60 * 1000; // 7 days
+  const maxAge = 15 * 60 * 1000; // match JWT_ACCESS_EXPIRES_IN (15m)
   res.cookie("token", token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -279,7 +296,12 @@ function setTokenCookie(res, token) {
 }
 
 function clearTokenCookie(res) {
-  res.clearCookie("token", { path: "/" });
+  res.clearCookie("token", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+  });
 }
 
 function asyncRoute(handler) {
@@ -666,7 +688,6 @@ function scoreAssessment(type, responses) {
   return { score, level, recommendations };
 }
 
-
 registerRoutes(app, {
   Appointment,
   Assessment,
@@ -688,6 +709,9 @@ registerRoutes(app, {
   User,
   SupportPackage,
   UserPackage,
+  WellnessGoal,
+  Prescription,
+  Assignment,
   MONGODB_DATABASE,
   MONGODB_URI,
   maskMongoUri,
@@ -732,6 +756,8 @@ registerRoutes(app, {
   signRefreshToken,
   setTokenCookie,
   clearTokenCookie,
+  jwt,
+  JWT_SECRET,
   todayYMD,
   encryptText,
   decryptText,

@@ -51,15 +51,21 @@ function notificationIcon(type = "") {
     return Bell;
 }
 
+function dashboardRoute(role) {
+    if (role === "admin") return "/admin";
+    if (role === "counsellor") return "/counsellor";
+    return "/user";
+}
+
 function notificationRoute(user, notification) {
     if (!user) return "/login";
     if (notification?.type === "booking" || notification?.type === "session") {
-        return user.role === "user" ? "/session-schedule" : "/dashboard";
+        return user.role === "user" ? "/session-schedule" : dashboardRoute(user.role);
     }
     if (notification?.type === "message") {
-        return user.role === "user" ? "/user?tab=chat" : "/dashboard";
+        return user.role === "user" ? "/user?tab=chat" : dashboardRoute(user.role);
     }
-    return "/dashboard";
+    return dashboardRoute(user.role);
 }
 
 function shortTime(value) {
@@ -90,13 +96,14 @@ const Navigation = () => {
     const notificationsLoading = useAppSelector(selectNotificationsStatus) === "loading";
     const { theme, setTheme, themes } = useThemeContext();
     const { language, setLanguage, languages } = useLanguageContext();
+    const dashboardRoute = user ? (user.role === "admin" ? "/admin" : user.role === "counsellor" ? "/counsellor" : "/user") : "/dashboard";
     const navItems = [
         { name: "Home", icon: Home, route: "/" },
         { name: "Resources", icon: BookOpen, route: "/resources" },
         ...(!user || user?.role === "user" || user?.role === "admin" ? [{ name: "Peer Support", icon: Users, route: "/peer" }] : []),
         ...(!user || user?.role === "user" ? [{ name: "Find Counsellor", icon: Calendar, route: "/counselling" }] : []),
-        ...(user ? [{ name: "Dashboard", icon: BarChart3, route: "/dashboard" }] : []),
-        ...(!user || user?.role === "user" || user?.role === "admin" ? [{ name: "My Wellness", icon: Heart, route: "/wellness" }] : []),
+        ...(user ? [{ name: "Dashboard", icon: BarChart3, route: dashboardRoute }] : []),
+        ...(user && (user?.role === "user" || user?.role === "admin") ? [{ name: "My Wellness", icon: Heart, route: "/wellness" }] : []),
         { name: "About", icon: Info, route: "/about" },
     ];
 
@@ -238,9 +245,8 @@ const Navigation = () => {
                   />
                 )}
               </div>
-              <Button variant="outline" onClick={signOut} className="motion-button ml-2 whitespace-nowrap">
-                <LogOut className="h-4 w-4 mr-2"/>
-                <span className="text-sm font-semibold tracking-wide">Logout</span>
+              <Button variant="outline" size="icon" onClick={signOut} className="motion-button ml-2" aria-label="Logout">
+                <LogOut className="h-4 w-4"/>
               </Button>
             </>) : (<>
               <Button variant="outline" onClick={() => navigate("/login")} className="motion-button ml-2 whitespace-nowrap">
@@ -335,9 +341,8 @@ const Navigation = () => {
                       onOpenNotification={(notification) => handleMarkRead(notification, true)}
                     />
                   )}
-                  <Button onClick={() => { dispatch(setMobileMenuOpen(false)); signOut(); }} variant="outline" className="w-full">
-                    <LogOut className="h-4 w-4 mr-2"/>
-                    <span className="text-sm font-semibold tracking-wide">Logout</span>
+                  <Button onClick={() => { dispatch(setMobileMenuOpen(false)); signOut(); }} variant="outline" className="w-full justify-center">
+                    <LogOut className="h-4 w-4"/>
                   </Button>
                 </>) : (<>
                   <Button onClick={() => { dispatch(setMobileMenuOpen(false)); navigate("/login"); }} variant="outline" className="w-full">

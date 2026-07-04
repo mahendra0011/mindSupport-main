@@ -1,12 +1,20 @@
 import jwt from "jsonwebtoken";
 import { Server as SocketIOServer } from "socket.io";
-import { CLIENT_ORIGIN, JWT_SECRET } from "../config/env.js";
+import { JWT_SECRET } from "../config/env.js";
 import { User } from "../models/index.js";
+
+function allowedSocketOrigins() {
+  const origins = [process.env.CLIENT_ORIGIN || "http://localhost:8080"];
+  if (process.env.CORS_ORIGIN) {
+    origins.push(...process.env.CORS_ORIGIN.split(",").map((s) => s.trim()).filter(Boolean));
+  }
+  return origins;
+}
 
 export function createRealtimeServer(httpServer) {
   const io = new SocketIOServer(httpServer, {
     cors: {
-      origin: CLIENT_ORIGIN,
+      origin: allowedSocketOrigins(),
       credentials: true,
     },
   });

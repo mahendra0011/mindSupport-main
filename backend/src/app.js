@@ -1,19 +1,27 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
+import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
+import mongoSanitize from "express-mongo-sanitize";
 import fs from "node:fs";
+import crypto from "node:crypto";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
-import { CLIENT_ORIGIN, JWT_EXPIRES_IN, JWT_SECRET, maskMongoUri, MONGODB_DATABASE, MONGODB_URI, PORT } from "./config/env.js";
+import { CLIENT_ORIGIN, JWT_ACCESS_EXPIRES_IN, JWT_REFRESH_EXPIRES_IN, JWT_SECRET, maskMongoUri, MONGODB_DATABASE, MONGODB_URI, PORT } from "./config/env.js";
 import { connectDatabase, isDatabaseReady } from "./database/connect.js";
 import {
   Appointment,
   Assessment,
+  ConsentForm,
   CounsellorApplication,
+  CounsellorReport,
+  IntakeForm,
   Journal,
   Message,
   MoodEntry,
@@ -26,6 +34,8 @@ import {
   Resource,
   Review,
   User,
+  SupportPackage,
+  UserPackage,
   normalizeRole,
 } from "./models/index.js";
 import { createRealtimeServer } from "./realtime/socket.js";
@@ -37,6 +47,41 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const httpServer = createServer(app);
 const io = createRealtimeServer(httpServer);
+
+// Security headers
+app.use(helmet());
+
+// Prevent NoSQL injection
+app.use(mongoSanitize());
+
+// Rate limiting
+const globalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests, please try again later." },
+});
+app.use(globalLimiter);
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many login attempts, please try again later." },
+});
+app.use("/api/auth/login", authLimiter);
+app.use("/api/auth/register", authLimiter);
+
+const otpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many OTP requests, please try again later." },
+});
+app.use("/api/auth/otp", otpLimiter);
 
 function allowedCorsOrigins() {
   return [CLIENT_ORIGIN, ...(process.env.CORS_ORIGIN || "").split(",")]
@@ -68,9 +113,11 @@ app.use(
       callback(null, false);
     },
     credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   })
 );
 app.use(express.json({ limit: "10mb" }));
+app.use(cookieParser());
 
 const activeStatuses = ["pending", "confirmed"];
 const approvedCounsellorStatuses = ["active", "approved"];
@@ -79,6 +126,41 @@ const crisisRegex = /\b(suicide|suicidal|kill myself|self[-\s]?harm|hurt myself|
 
 function todayYMD() {
   return new Date().toISOString().slice(0, 10);
+}
+
+function deriveEncryptionKey() {
+  return crypto.createHash("sha256").update(JWT_SECRET || "mindsupport-fallback-key-2024").digest();
+}
+const ENCRYPTION_KEY = deriveEncryptionKey();
+const IV_LENGTH = 16;
+
+function encryptText(text) {
+  if (!text) return { encrypted: text, encryptedFlag: false };
+  const iv = crypto.randomBytes(IV_LENGTH);
+  const cipher = crypto.createCipheriv("aes-256-cbc", ENCRYPTION_KEY, iv);
+  const encrypted = Buffer.concat([cipher.update(text, "utf8"), cipher.final()]);
+  return { encrypted: iv.toString("hex") + ":" + encrypted.toString("hex"), encryptedFlag: true };
+}
+
+function decryptText(text) {
+  if (!text || typeof text !== "string" || !text.includes(":")) return text;
+  const parts = text.split(":");
+  try {
+    const iv = Buffer.from(parts.shift(), "hex");
+    const encrypted = Buffer.from(parts.join(":"), "hex");
+    const decipher = crypto.createDecipheriv("aes-256-cbc", ENCRYPTION_KEY, iv);
+    const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+    return decrypted.toString("utf8");
+  } catch { return text; }
+}
+
+function detectCrisis(concern = "") {
+  if (!concern) return { crisis: false, message: "" };
+  const riskWords = /\b(suicide|suicidal|kill myself|self[-\s]?harm|hurt myself|want to die|no way out|ending it all|panic attack|trauma|severe anxiety|abuse|abused|abusive)\b/i;
+  if (riskWords.test(concern)) {
+    return { crisis: true, message: "Crisis keywords detected. Safety resources will be shared." };
+  }
+  return { crisis: false, message: "" };
 }
 
 function buildMeetLink() {
@@ -178,7 +260,26 @@ function generateOtpCode() {
 }
 
 function signToken(user) {
-  return jwt.sign({ sub: String(user._id), role: user.role }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+  return jwt.sign({ sub: String(user._id), role: user.role, type: "access" }, JWT_SECRET, { expiresIn: JWT_ACCESS_EXPIRES_IN });
+}
+
+function signRefreshToken(user) {
+  return jwt.sign({ sub: String(user._id), role: user.role, type: "refresh" }, JWT_SECRET, { expiresIn: JWT_REFRESH_EXPIRES_IN });
+}
+
+function setTokenCookie(res, token) {
+  const maxAge = 7 * 24 * 60 * 60 * 1000; // 7 days
+  res.cookie("token", token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge,
+    path: "/",
+  });
+}
+
+function clearTokenCookie(res) {
+  res.clearCookie("token", { path: "/" });
 }
 
 function asyncRoute(handler) {
@@ -200,7 +301,7 @@ function asyncRoute(handler) {
 
 async function authOptional(req, _res, next) {
   const header = req.headers.authorization || "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : (req.cookies?.token || "");
   if (!token) {
     next();
     return;
@@ -217,7 +318,7 @@ async function authOptional(req, _res, next) {
 
 async function authRequired(req, res, next) {
   const header = req.headers.authorization || "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : (req.cookies?.token || "");
   if (!token) {
     res.status(401).json({ error: "Authentication required" });
     return;
@@ -255,8 +356,16 @@ function normalizeAppointment(appointment, viewer) {
   const student = raw.student && typeof raw.student === "object" ? raw.student : null;
   const counsellor = raw.counsellor && typeof raw.counsellor === "object" ? raw.counsellor : null;
   const hideStudent = raw.isAnonymous && viewer?.role === "counsellor";
+  let notes = raw.notes || "";
+  if (raw.notesEncrypted && viewer?.role === "counsellor") {
+    notes = decryptText(raw.notes) || notes;
+  }
+  if (raw.notesEncrypted && viewer?.role !== "counsellor") {
+    notes = raw.notes ? "[encrypted]" : "";
+  }
   return {
     id: String(raw._id || raw.id),
+    packageId: raw.packageId ? String(raw.packageId) : null,
     studentId: student?.email || raw.studentEmail || String(raw.student || ""),
     studentEmail: hideStudent ? "Hidden by anonymous mode" : raw.studentEmail || student?.email || "",
     studentName: hideStudent ? raw.anonymousAlias || "Anonymous user" : student?.name || "",
@@ -267,17 +376,20 @@ function normalizeAppointment(appointment, viewer) {
     mode: raw.mode,
     status: raw.status,
     concern: raw.concern || "",
+    crisisFlag: Boolean(raw.crisisFlag),
+    crisisMessage: raw.crisisMessage || "",
     supportPlanId: raw.supportPlanId || "",
     supportPlanName: raw.supportPlanName || "",
     supportPlanDuration: raw.supportPlanDuration || "",
     supportPlanCadence: raw.supportPlanCadence || "",
     supportPlanBestFor: raw.supportPlanBestFor || [],
     supportPlanPrice: Number(raw.supportPlanPrice || 0),
-    notes: raw.notes || "",
+    notes,
     isAnonymous: Boolean(raw.isAnonymous),
     anonymousAlias: raw.anonymousAlias || "Anonymous user",
     meetingProvider: raw.meetingProvider || "",
     meetingLink: raw.meetingLink || "",
+    notesEncrypted: Boolean(raw.notesEncrypted),
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
   };
@@ -558,7 +670,10 @@ function scoreAssessment(type, responses) {
 registerRoutes(app, {
   Appointment,
   Assessment,
+  ConsentForm,
   CounsellorApplication,
+  CounsellorReport,
+  IntakeForm,
   Journal,
   Message,
   MoodEntry,
@@ -571,6 +686,8 @@ registerRoutes(app, {
   Resource,
   Review,
   User,
+  SupportPackage,
+  UserPackage,
   MONGODB_DATABASE,
   MONGODB_URI,
   maskMongoUri,
@@ -612,7 +729,13 @@ registerRoutes(app, {
   requireRoles,
   scoreAssessment,
   signToken,
+  signRefreshToken,
+  setTokenCookie,
+  clearTokenCookie,
   todayYMD,
+  encryptText,
+  decryptText,
+  detectCrisis,
 });
 
 const distPath = path.join(__dirname, "..", "..", "dist");

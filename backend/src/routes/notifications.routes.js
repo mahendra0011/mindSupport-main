@@ -1,3 +1,14 @@
+import { body, validationResult } from "express-validator";
+
+const validate = (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ error: errors.array().map((e) => e.msg).join(". ") });
+    return;
+  }
+  next();
+};
+
 export function registerNotificationRoutes(app, context) {
   const {
     Appointment,
@@ -69,6 +80,10 @@ app.post(
   "/api/payments/session",
   asyncRoute(authRequired),
   requireRoles("user", "admin"),
+  body("amount").optional().isNumeric(),
+  body("plan").optional().trim().escape(),
+  body("description").optional().trim().escape(),
+  validate,
   asyncRoute(async (req, res) => {
     const user = req.user.role === "admin" && req.body?.userId ? await User.findById(req.body.userId) : req.user;
     if (!user) {
@@ -151,7 +166,14 @@ app.get(
     })
       .sort({ createdAt: -1 })
       .limit(50);
-    res.json(notifications.map(normalizeNotification));
+    const result = notifications.map((n) => {
+      const normalized = normalizeNotification(n);
+      if (n.readBy && n.readBy.length > 0) {
+        normalized.read = n.readBy.some((id) => String(id) === String(req.user._id));
+      }
+      return normalized;
+    });
+    res.json(result);
   })
 );
 
@@ -168,9 +190,15 @@ app.patch(
       return;
     }
     notification.read = true;
+    if (!notification.readBy) notification.readBy = [];
+    if (!notification.readBy.some((id) => String(id) === String(req.user._id))) {
+      notification.readBy.push(req.user._id);
+    }
     notification.readAt = new Date();
     await notification.save();
-    res.json(normalizeNotification(notification));
+    const normalized = normalizeNotification(notification);
+    normalized.read = true;
+    res.json(normalized);
   })
 );
 }

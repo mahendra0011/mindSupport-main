@@ -1,3 +1,14 @@
+import { body, validationResult } from "express-validator";
+
+const validate = (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ error: errors.array().map((e) => e.msg).join(". ") });
+    return;
+  }
+  next();
+};
+
 export function registerWellnessRoutes(app, context) {
   const {
     Appointment,
@@ -68,12 +79,11 @@ app.get(
 app.post(
   "/api/wellness/mood",
   asyncRoute(authOptional),
+  body("mood").isInt({ min: 1, max: 5 }).withMessage("Mood must be 1-5"),
+  body("note").optional().trim().escape(),
+  validate,
   asyncRoute(async (req, res) => {
-    const mood = Number(req.body?.mood);
-    if (mood < 1 || mood > 5) {
-      res.status(400).json({ error: "Mood must be between 1 and 5" });
-      return;
-    }
+    const mood = Number(req.body.mood);
     const entry = await MoodEntry.create({
       user: req.user?._id,
       userKey: req.user ? undefined : req.body?.user_id || "guest_user",
@@ -98,6 +108,9 @@ app.get(
 app.post(
   "/api/wellness/assessment",
   asyncRoute(authOptional),
+  body("type").isIn(["gad7", "phq9"]).withMessage("Assessment type must be gad7 or phq9"),
+  body("responses").isObject().withMessage("Responses must be an object"),
+  validate,
   asyncRoute(async (req, res) => {
     const type = req.body?.type === "gad7" ? "gad7" : "phq9";
     const responses = req.body?.responses || {};
@@ -127,6 +140,9 @@ app.post(
   "/api/wellness/emergency",
   asyncRoute(authRequired),
   requireRoles("user", "admin"),
+  body("message").optional().trim().escape(),
+  body("type").optional().trim().escape(),
+  validate,
   asyncRoute(async (req, res) => {
     const emergencyId = new mongoose.Types.ObjectId().toString();
     const message = String(req.body?.message || req.body?.type || "Emergency support requested").trim().slice(0, 500);
@@ -192,6 +208,7 @@ app.post(
         metadata: { emergencyId },
       });
     }
+    const emergencyContact = req.user.emergencyContactPhone || req.user.phone || "";
     await createNotification({
       audienceRole: "admin",
       type: "emergency",
@@ -199,8 +216,11 @@ app.post(
       message: `${req.user.name} (${req.user.email}) triggered SOS from ${source}. ${message}`,
       metadata: {
         emergencyId,
-        userId: String(req.user._id),
+        source: "wellness",
+        userName: req.user.name,
         userEmail: req.user.email,
+        contact: emergencyContact,
+        userId: String(req.user._id),
         counsellorCount: String(notifiedCounsellors.length),
       },
     });
@@ -222,6 +242,7 @@ app.post(
 
 app.post(
   "/api/wellness/notification",
+  asyncRoute(authRequired),
   asyncRoute(async (req, res) => {
     res.status(201).json({
       success: true,

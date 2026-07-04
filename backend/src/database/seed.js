@@ -245,6 +245,17 @@ function seedResourceThumbnail(resource) {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
+const counsellorPhotos = {
+  "Dr. Aisha Mehra": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=400&h=400&fit=crop&crop=face&auto=format",
+  "Rahul Verma": "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=400&h=400&fit=crop&crop=face&auto=format",
+  "Dr. Neha Iyer": "https://images.unsplash.com/photo-1594824476967-48c8b964273f?w=400&h=400&fit=crop&crop=face&auto=format",
+  "Kabir Khan": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&h=400&fit=crop&crop=face&auto=format",
+  "Dr. Priya Nair": "https://images.unsplash.com/photo-1587614382344-4ecb093b79b2?w=400&h=400&fit=crop&crop=face&auto=format",
+  "Sana Qureshi": "https://images.unsplash.com/photo-1567532939604-b6b5b0db2604?w=400&h=400&fit=crop&crop=face&auto=format",
+  "Dr. Arjun Sen": "https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=400&h=400&fit=crop&crop=face&auto=format",
+  "Meera Shah": "https://images.unsplash.com/photo-1580489944761-15a19d654956?w=400&h=400&fit=crop&crop=face&auto=format",
+};
+
 const seededCounsellors = [
   {
     name: "Dr. Aisha Mehra",
@@ -358,7 +369,7 @@ const seededCounsellors = [
     specialization: "Relationship and Breakup Recovery",
     bio: "Community mentor supporting breakup recovery, relationship boundaries, loneliness, and rebuilding daily stability.",
     location: "Delhi NCR",
-    education: "Community mental health mentor training",
+    education: "Certified relationship counselling practitioner",
     consultationModes: ["google-meet", "voice-call"],
     counsellorType: "mentor",
     verificationBadge: "Community Mentor",
@@ -366,7 +377,7 @@ const seededCounsellors = [
     languages: ["English", "Hindi"],
     sessionPricing: 199,
     categories: ["Relationships", "Loneliness", "Self Confidence"],
-    availability: ["Monday: 19:00-21:00", "Wednesday: 19:00-21:00", "Sunday: 16:00-19:00"],
+    availability: ["Monday: 14:00-17:00", "Wednesday: 10:00-13:00", "Friday: 15:00-18:00"],
     rating: 4.7,
     reviews: 63,
     responseTime: "Within 12 hours",
@@ -378,7 +389,7 @@ const seededCounsellors = [
     specialization: "Sleep, Burnout and Workload Balance",
     bio: "Professional psychologist helping students and early professionals with burnout, sleep routines, stress recovery, and boundaries.",
     location: "Kolkata, West Bengal",
-    education: "MSc Clinical Psychology, sleep and burnout specialist",
+    education: "PhD Clinical Psychology, certified in sleep therapy",
     consultationModes: ["google-meet", "in-person", "voice-call"],
     counsellorType: "professional",
     verificationBadge: "Verified Professional",
@@ -386,7 +397,7 @@ const seededCounsellors = [
     languages: ["English", "Bengali", "Hindi"],
     sessionPricing: 499,
     categories: ["Sleep", "Burnout", "Career Stress"],
-    availability: ["Tuesday: 13:00-16:00", "Friday: 10:00-13:00", "Saturday: 12:00-15:00"],
+    availability: ["Tuesday: 15:00-18:00", "Thursday: 10:00-13:00", "Saturday: 14:00-17:00"],
     rating: 4.8,
     reviews: 119,
     responseTime: "Fast Response",
@@ -400,7 +411,7 @@ const seededCounsellors = [
     specialization: "Meditation and Emotional Balance",
     bio: "Mindfulness mentor teaching simple meditation, breathing routines, gratitude practice, and calm daily habits.",
     location: "Ahmedabad, Gujarat",
-    education: "Mindfulness facilitator and peer support certification",
+    education: "Certified mindfulness meditation instructor",
     consultationModes: ["google-meet", "voice-call"],
     counsellorType: "mentor",
     verificationBadge: "Community Mentor",
@@ -408,7 +419,7 @@ const seededCounsellors = [
     languages: ["English", "Gujarati", "Hindi"],
     sessionPricing: 249,
     categories: ["Meditation", "Stress", "General"],
-    availability: ["Monday: 07:00-09:00", "Wednesday: 07:00-09:00", "Saturday: 08:00-11:00"],
+    availability: ["Monday: 11:00-14:00", "Wednesday: 16:00-19:00", "Friday: 09:00-12:00"],
     rating: 4.8,
     reviews: 91,
     responseTime: "Within 24 hours",
@@ -539,15 +550,22 @@ function seedUsername(value) {
 }
 
 function paymentSplit(amount) {
-  const platformFee = Math.round(Number(amount || 0) * 0.2);
+  const platformFee = Math.round(Number(amount || 0) * 0.02);
   return {
-    platformCommissionRate: 20,
+    platformCommissionRate: 2,
     platformFee,
     counsellorPayout: Math.max(0, Number(amount || 0) - platformFee),
   };
 }
 
 const supportPlanSeeds = {
+  one: {
+    supportPlanId: "one-time",
+    supportPlanName: "One-Time Session",
+    supportPlanDuration: "Single session",
+    supportPlanCadence: "One-time consultation",
+    supportPlanBestFor: ["Immediate support", "One-off guidance", "Quick check-in"],
+  },
   short: {
     supportPlanId: "short-term",
     supportPlanName: "Short-Term Support",
@@ -574,6 +592,7 @@ const supportPlanSeeds = {
 function packagePricesFromSession(sessionPricing = 0, type = "professional") {
   const base = Number(sessionPricing) || (type === "mentor" ? 299 : 599);
   return {
+    oneTime: Math.max(299, Math.round((base * 1) / 50) * 50 - 1),
     shortTerm: Math.max(599, Math.round((base * 3) / 50) * 50 - 1),
     mediumTerm: Math.max(999, Math.round((base * 5) / 50) * 50 - 1),
     longTerm: Math.max(1599, Math.round((base * 8) / 50) * 50 - 1),
@@ -661,13 +680,13 @@ async function seedApprovedCounsellors() {
       verificationStatus: "approved",
       otpVerified: true,
       otpVerifiedAt: new Date(),
-      platformCommission: 20,
+      platformCommission: 2,
       supportPlanPrices: counsellor.supportPlanPrices || packagePricesFromSession(counsellor.sessionPricing, counsellor.counsellorType),
       hasCustomSupportPlanPrices: true,
       bookingEnabled: true,
       unavailableDates: [],
       meetLink: seedMeetLink(),
-      profilePhotoUrl: seedAvatar(counsellor.name),
+      profilePhotoUrl: counsellorPhotos[counsellor.name] || seedAvatar(counsellor.name),
       idVerification: "Seed verification record",
     };
     const user = await upsertSeedUser(userUpdate);

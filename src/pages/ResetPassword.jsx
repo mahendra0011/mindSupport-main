@@ -54,7 +54,7 @@ const ResetPassword = () => {
     }
     setLoading(true);
     try {
-      await api.post("/api/auth/reset-password", { token, password });
+      await api.post("/api/auth/reset-password", { token, email, password });
       setDone(true);
       toast({ title: "Password reset", description: "Sign in with your new password." });
     } catch (error) {

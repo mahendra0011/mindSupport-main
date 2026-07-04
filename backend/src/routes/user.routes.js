@@ -96,7 +96,67 @@ app.get(
     }
     const upcoming = appointments.filter((a) => !["cancelled", "completed", "declined"].includes(a.status));
     const today = todayYMD();
-    const wellnessStreak = Math.max(3, Math.min(21, moods.length + upcoming.length + 2));
+    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+    const uniqueMoodDates = new Set(moods.map((m) => m.date));
+    let wellnessStreak = 0;
+    const streakDate = new Date(now);
+    while (true) {
+      const ds = `${streakDate.getFullYear()}-${String(streakDate.getMonth() + 1).padStart(2, "0")}-${String(streakDate.getDate()).padStart(2, "0")}`;
+      if (uniqueMoodDates.has(ds)) { wellnessStreak++; streakDate.setDate(streakDate.getDate() - 1); }
+      else break;
+    }
+    wellnessStreak = Math.max(0, Math.min(21, wellnessStreak));
+
+    const latestPhq9 = latestAssessment?.type === "phq9" && latestAssessment?.responses?.q3 != null ? latestAssessment : null;
+    const latestGad7 = latestAssessment?.type === "gad7" && latestAssessment?.score != null ? latestAssessment : null;
+    const phq9SleepScore = latestPhq9 ? latestPhq9.responses.q3 : null;
+    const sleepQualityScore = phq9SleepScore != null ? Math.round(Math.max(1, 10 - phq9SleepScore * 2.5)) : 7;
+    const gad7TotalScore = latestGad7 ? latestGad7.score : null;
+    const anxietyScore = gad7TotalScore != null ? Math.round(Math.max(1, Math.min(10, 10 - (gad7TotalScore - 5) * 0.5))) : 6;
+
+    const weeklyMoodData = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(d.getDate() - i);
+      const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const dayMoods = moods.filter((m) => m.date === ds);
+      const avgMood = dayMoods.length > 0 ? dayMoods.reduce((s, m) => s + m.mood, 0) / dayMoods.length : 0;
+      weeklyMoodData.push({
+        label: dayNames[d.getDay()],
+        mood: avgMood,
+        sleep: avgMood > 0 ? sleepQualityScore : 0,
+        anxiety: avgMood > 0 ? anxietyScore : 0,
+      });
+    }
+
+    const recentMoodValues = moods.slice(0, 30).map((m) => m.mood).filter((v) => v >= 1 && v <= 5);
+    let emotionalStability = 50;
+    if (recentMoodValues.length >= 3) {
+      const mean = recentMoodValues.reduce((s, v) => s + v, 0) / recentMoodValues.length;
+      const variance = recentMoodValues.reduce((s, v) => s + (v - mean) ** 2, 0) / recentMoodValues.length;
+      const stdDev = Math.sqrt(variance);
+      emotionalStability = Math.max(10, Math.min(100, Math.round(100 - stdDev * 25)));
+    }
+
+    const completedAppts = appointments.filter((a) => a.status === "completed").length;
+    const totalActiveAppts = appointments.filter((a) => !["cancelled", "declined"].includes(a.status)).length;
+    const therapyProgress = totalActiveAppts > 0 ? Math.round((completedAppts / totalActiveAppts) * 100) : 0;
+
+    const journalsThisWeek = journals.filter((j) => {
+      const d = new Date(j.createdAt);
+      const weekAgo = new Date(now);
+      weekAgo.setDate(weekAgo.getDate() - 7);
+      return d >= weekAgo;
+    }).length;
+    const completedSessions = appointments.filter((a) => a.status === "completed").length;
+    const habitData = [
+      { name: "Mood Check-ins", value: `${uniqueMoodDates.size} days`, progress: Math.min(100, Math.round((uniqueMoodDates.size / 7) * 100)) },
+      { name: "Journal Entries", value: `${journalsThisWeek} this week`, progress: Math.min(100, Math.round((journalsThisWeek / 7) * 100)) },
+      { name: "Sessions Attended", value: `${completedSessions} completed`, progress: therapyProgress },
+      { name: "Assessments Done", value: latestPhq9 || latestGad7 ? "Completed" : "Not started", progress: latestPhq9 || latestGad7 ? 100 : 0 },
+    ];
+
     const bookedCounsellorIds = new Set(
       appointments
         .filter((appointment) => !["cancelled", "declined"].includes(appointment.status))
@@ -148,16 +208,10 @@ app.get(
         nextSlot: `${today} ${index % 2 === 0 ? "15:00" : "17:30"}`,
       })),
       analytics: {
-        weeklyMood: [
-          { label: "Mon", mood: 3, sleep: 6, anxiety: 5 },
-          { label: "Tue", mood: 4, sleep: 7, anxiety: 4 },
-          { label: "Wed", mood: 3, sleep: 5, anxiety: 6 },
-          { label: "Thu", mood: 4, sleep: 7, anxiety: 3 },
-          { label: "Fri", mood: moods[0]?.mood || 4, sleep: 8, anxiety: 3 },
-        ],
-        emotionalStability: 78,
-        therapyProgress: 64,
-        sleepQuality: 72,
+        weeklyMood: weeklyMoodData,
+        emotionalStability,
+        therapyProgress,
+        sleepQuality: sleepQualityScore * 10,
       },
       journal: journals.map(normalizeJournal),
       packages: packages.map((pkg) => {
@@ -181,12 +235,7 @@ app.get(
           createdAt: pkg.createdAt,
         };
       }),
-      habits: [
-        { name: "Sleep", value: "7h 20m", progress: 74 },
-        { name: "Meditation", value: "4 days", progress: 57 },
-        { name: "Exercise", value: "3 sessions", progress: 60 },
-        { name: "Hydration", value: "6 glasses", progress: 75 },
-      ],
+      habits: habitData,
       messages: normalizedMessages,
       notifications: notifications.map(normalizeNotification),
       payments: {
@@ -244,12 +293,17 @@ app.post(
       sharedAt: sharedWithCounsellor ? new Date() : undefined,
     });
     if (sharedWithCounsellor) {
-      await createNotification({
-        audienceRole: "counsellor",
-        type: "journal",
-        title: "Shared journal entry",
-        message: `${req.user.name} shared a journal entry for counsellor review.`,
-      });
+      const appointments = await Appointment.find({ student: req.user._id, status: { $in: ["confirmed", "completed"] } }).distinct("counsellor");
+      const packages = await UserPackage.find({ user: req.user._id, counsellor: { $ne: null } }).distinct("counsellor");
+      const counsellorIds = [...new Set([...appointments.map(String), ...packages.map(String)])];
+      for (const counsellorId of counsellorIds) {
+        await createNotification({
+          user: counsellorId,
+          type: "journal",
+          title: "Shared journal entry",
+          message: `${req.user.name} shared a journal entry for counsellor review.`,
+        });
+      }
     }
     res.status(201).json(normalizeJournal(entry));
   })

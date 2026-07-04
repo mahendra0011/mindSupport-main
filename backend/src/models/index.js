@@ -43,6 +43,11 @@ const userSchema = new mongoose.Schema(
     licenseNumber: { type: String, default: "" },
     bio: { type: String, default: "" },
     location: { type: String, default: "" },
+    city: { type: String, default: "" },
+    clinicName: { type: String, default: "" },
+    clinicAddress: { type: String, default: "" },
+    clinicMapLink: { type: String, default: "" },
+    gender: { type: String, default: "" },
     education: { type: String, default: "" },
     consultationModes: [{ type: String }],
     counsellorType: { type: String, enum: ["", "professional", "mentor"], default: "" },
@@ -52,11 +57,24 @@ const userSchema = new mongoose.Schema(
     languages: [{ type: String }],
     sessionPricing: { type: Number, default: 0 },
     supportPlanPrices: {
+      oneTime: { type: Number, default: 0 },
       shortTerm: { type: Number, default: 0 },
       mediumTerm: { type: Number, default: 0 },
       longTerm: { type: Number, default: 0 },
     },
     hasCustomSupportPlanPrices: { type: Boolean, default: false },
+    customPackages: [{
+      id: { type: String, required: true },
+      name: { type: String, required: true },
+      summary: { type: String, default: "" },
+      duration: { type: String, default: "" },
+      cadence: { type: String, default: "" },
+      bestFor: [{ type: String }],
+      price: { type: Number, default: 0 },
+      sessionCount: { type: Number, default: 1 },
+      theme: { type: String, default: "default" },
+      isActive: { type: Boolean, default: true },
+    }],
     profilePhotoUrl: { type: String, default: "" },
     certificateLinks: [{ type: String }],
     linkedin: { type: String, default: "" },
@@ -86,6 +104,16 @@ const userSchema = new mongoose.Schema(
     otpVerified: { type: Boolean, default: false },
     otpVerifiedAt: Date,
     lastLoginAt: Date,
+    refreshToken: { type: String, default: "" },
+    refreshTokenExpiresAt: Date,
+    loginHistory: [{
+      ip: { type: String, default: "" },
+      userAgent: { type: String, default: "" },
+      timestamp: { type: Date, default: Date.now },
+      deviceFingerprint: { type: String, default: "" },
+    }],
+    resetPasswordToken: { type: String, default: "" },
+    resetPasswordExpiresAt: Date,
   },
   { timestamps: true }
 );
@@ -130,19 +158,23 @@ const appointmentSchema = new mongoose.Schema(
     counsellorName: { type: String, required: true },
     date: { type: String, required: true },
     time: { type: String, required: true },
-    mode: { type: String, enum: ["in-person", "online", "google-meet", "voice-call"], default: "google-meet" },
+    mode: { type: String, enum: ["in-person", "online", "google-meet", "voice-call", "chat-only", "video-chat"], default: "google-meet" },
     status: {
       type: String,
-      enum: ["pending", "confirmed", "declined", "cancelled", "completed"],
+      enum: ["pending", "confirmed", "declined", "cancelled", "completed", "no-show"],
       default: "pending",
     },
     concern: { type: String, default: "" },
+    crisisFlag: { type: Boolean, default: false },
+    crisisMessage: { type: String, default: "" },
+    notesEncrypted: { type: Boolean, default: false },
     supportPlanId: { type: String, default: "" },
     supportPlanName: { type: String, default: "" },
     supportPlanDuration: { type: String, default: "" },
     supportPlanCadence: { type: String, default: "" },
     supportPlanBestFor: [{ type: String }],
     supportPlanPrice: { type: Number, default: 0 },
+    packageId: { type: mongoose.Schema.Types.ObjectId, ref: "UserPackage" },
     notes: { type: String, default: "" },
     isAnonymous: { type: Boolean, default: false },
     anonymousAlias: { type: String, default: "Anonymous user" },
@@ -155,7 +187,7 @@ applyJsonTransform(appointmentSchema);
 
 const reviewSchema = new mongoose.Schema(
   {
-    appointment: { type: mongoose.Schema.Types.ObjectId, ref: "Appointment", required: true },
+    appointment: { type: mongoose.Schema.Types.ObjectId, ref: "Appointment" },
     student: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     counsellor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     professionalism: { type: Number, min: 1, max: 5, required: true },
@@ -222,8 +254,8 @@ const paymentSchema = new mongoose.Schema(
     invoiceNumber: { type: String, required: true, unique: true },
     amount: { type: Number, required: true },
     currency: { type: String, default: "INR" },
-    kind: { type: String, enum: ["session"], default: "session" },
-    platformCommissionRate: { type: Number, default: 20 },
+    kind: { type: String, enum: ["session", "package", "refund"], default: "session" },
+    platformCommissionRate: { type: Number, default: 2 },
     platformFee: { type: Number, default: 0 },
     counsellorPayout: { type: Number, default: 0 },
     plan: { type: String, default: "Session" },
@@ -333,6 +365,9 @@ const counsellorApplicationSchema = new mongoose.Schema(
     certificateLinks: [{ type: String }],
     linkedin: { type: String, default: "" },
     location: { type: String, default: "" },
+    clinicName: { type: String, default: "" },
+    clinicAddress: { type: String, default: "" },
+    clinicMapLink: { type: String, default: "" },
     consultationModes: [{ type: String }],
     responseTime: { type: String, default: "Within 24 hours" },
     idDocumentType: { type: String, default: "" },
@@ -369,6 +404,97 @@ const MoodEntry = mongoose.model("MoodEntry", moodEntrySchema);
 const Assessment = mongoose.model("Assessment", assessmentSchema);
 const CounsellorApplication = mongoose.model("CounsellorApplication", counsellorApplicationSchema);
 
+const supportPackageSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true, unique: true },
+    name: { type: String, required: true, trim: true },
+    summary: { type: String, default: "" },
+    duration: { type: String, default: "" },
+    cadence: { type: String, default: "" },
+    bestFor: [{ type: String }],
+    defaultPrice: { type: Number, default: 0 },
+    multiplier: { type: Number, default: 1 },
+    sessionCount: { type: Number, default: 1 },
+    isActive: { type: Boolean, default: true },
+    theme: { type: String, default: "default" },
+  },
+  { timestamps: true }
+);
+applyJsonTransform(supportPackageSchema);
+
+const SupportPackage = mongoose.model("SupportPackage", supportPackageSchema);
+
+const userPackageSchema = new mongoose.Schema(
+  {
+    user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    counsellor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    planId: { type: String, required: true },
+    planName: { type: String, required: true },
+    sessionsTotal: { type: Number, required: true },
+    sessionsUsed: { type: Number, default: 0 },
+    minCadenceDays: { type: Number, default: 0 },
+    expiryDate: { type: Date, required: true },
+    status: { type: String, enum: ["active", "completed", "expired", "cancelled"], default: "active" },
+    payment: { type: mongoose.Schema.Types.ObjectId, ref: "Payment" },
+    price: { type: Number, default: 0 },
+    mode: { type: String, default: "google-meet" },
+    modeOptions: [{ type: String }],
+    lastSessionDate: { type: Date },
+    dataEncryptionEnabled: { type: Boolean, default: true },
+    consentGiven: { type: Boolean, default: false },
+    consentGivenAt: Date,
+  },
+  { timestamps: true }
+);
+applyJsonTransform(userPackageSchema);
+
+const UserPackage = mongoose.model("UserPackage", userPackageSchema);
+
+const intakeFormSchema = new mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  counsellor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  packageId: { type: mongoose.Schema.Types.ObjectId, ref: "UserPackage" },
+  fullName: { type: String, required: true },
+  age: { type: Number },
+  gender: { type: String, default: "" },
+  occupation: { type: String, default: "" },
+  contactPhone: { type: String, default: "" },
+  emergencyContact: { type: String, default: "" },
+  concerns: [{ type: String }],
+  concernsDetail: { type: String, default: "" },
+  previousTherapy: { type: String, default: "" },
+  medicalHistory: { type: String, default: "" },
+  medications: { type: String, default: "" },
+  goals: { type: String, default: "" },
+  submittedAt: { type: Date },
+}, { timestamps: true });
+applyJsonTransform(intakeFormSchema);
+const IntakeForm = mongoose.model("IntakeForm", intakeFormSchema);
+
+const consentFormSchema = new mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  dataPrivacyAccepted: { type: Boolean, default: false },
+  termsAccepted: { type: Boolean, default: false },
+  confidentialityAccepted: { type: Boolean, default: false },
+  emergencyProtocolAccepted: { type: Boolean, default: false },
+  acceptedAt: { type: Date },
+}, { timestamps: true });
+applyJsonTransform(consentFormSchema);
+const ConsentForm = mongoose.model("ConsentForm", consentFormSchema);
+
+const counsellorReportSchema = new mongoose.Schema({
+  reporter: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  counsellor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  reason: { type: String, required: true },
+  details: { type: String, default: "" },
+  status: { type: String, enum: ["pending", "reviewed", "dismissed", "action_taken"], default: "pending" },
+  adminNotes: { type: String, default: "" },
+  reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+  reviewedAt: { type: Date },
+}, { timestamps: true });
+applyJsonTransform(counsellorReportSchema);
+const CounsellorReport = mongoose.model("CounsellorReport", counsellorReportSchema);
+
 export {
   Appointment,
   Assessment,
@@ -385,6 +511,11 @@ export {
   Resource,
   Review,
   User,
+  SupportPackage,
+  UserPackage,
   normalizeRole,
   roles,
+  IntakeForm,
+  ConsentForm,
+  CounsellorReport,
 };

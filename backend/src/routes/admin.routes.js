@@ -145,9 +145,46 @@ app.get(
     const toMap = (items) => Object.fromEntries(items.map((item) => [item._id || "unknown", item.count]));
     const usersByRole = toMap(roleAgg);
     const revenue = paymentAgg[0] || {};
-    const totalRevenue = revenue.amount || 186400;
-    const platformRevenue = revenue.platformFee || Math.round(totalRevenue * 0.02);
-    const counsellorPayouts = revenue.counsellorPayout || Math.round(totalRevenue * 0.98);
+    const totalRevenue = revenue.amount || 0;
+    const platformRevenue = revenue.platformFee || 0;
+    const counsellorPayouts = revenue.counsellorPayout || 0;
+
+    const sixMonthsAgo = new Date();
+    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 5);
+    sixMonthsAgo.setDate(1);
+    sixMonthsAgo.setHours(0, 0, 0, 0);
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+    function monthKey(d) { return `${d.getFullYear()}-${d.getMonth()}`; }
+    function fillMonths(entries, keyFn, valFn) {
+      const map = {};
+      entries.forEach((e) => { const k = monthKey(keyFn(e)); map[k] = (map[k] || 0) + valFn(e); });
+      const result = [];
+      for (let i = 0; i < 6; i++) {
+        const d = new Date(sixMonthsAgo);
+        d.setMonth(d.getMonth() + i);
+        const k = monthKey(d);
+        result.push({ month: monthNames[d.getMonth()], value: map[k] || 0 });
+      }
+      return result;
+    }
+
+    const [userGrowthData, sessionTrendsData, revenueTrendsData, assessmentCounts] = await Promise.all([
+      User.find({ createdAt: { $gte: sixMonthsAgo } }).select("createdAt").lean(),
+      Appointment.find({ createdAt: { $gte: sixMonthsAgo }, status: "completed" }).select("createdAt").lean(),
+      Payment.find({ createdAt: { $gte: sixMonthsAgo } }).select("amount createdAt").lean(),
+      Assessment.aggregate([{ $group: { _id: "$type", count: { $sum: 1 } } }]),
+    ]);
+
+    const userGrowth = fillMonths(userGrowthData, (u) => u.createdAt, () => 1);
+    const sessionTrends = fillMonths(sessionTrendsData, (a) => a.createdAt, () => 1);
+    const revenueTrends = fillMonths(revenueTrendsData, (p) => p.createdAt, (p) => p.amount);
+
+    const demandMap = { "gad7": "Anxiety", "phq9": "Depression" };
+    const demand = assessmentCounts.length > 0
+      ? assessmentCounts.map((a) => ({ category: demandMap[a._id] || a._id, value: a.count }))
+      : [{ category: "Anxiety", value: 0 }, { category: "Depression", value: 0 }];
+
     res.json({
       stats: {
         usersByRole,
@@ -169,35 +206,7 @@ app.get(
       counsellors: counsellors.map(publicUser),
       counsellorApplications: counsellorApplications.map(normalizeApplication),
       lowRatedCounsellors: lowRatedCounsellors.map(publicUser),
-      analytics: {
-        userGrowth: [
-          { month: "Jan", value: 28 },
-          { month: "Feb", value: 45 },
-          { month: "Mar", value: 63 },
-          { month: "Apr", value: 91 },
-          { month: "May", value: 124 },
-        ],
-        sessionTrends: [
-          { month: "Jan", value: 18 },
-          { month: "Feb", value: 29 },
-          { month: "Mar", value: 44 },
-          { month: "Apr", value: 58 },
-          { month: "May", value: totalSessions || 72 },
-        ],
-        revenueTrends: [
-          { month: "Jan", value: 42000 },
-          { month: "Feb", value: 58000 },
-          { month: "Mar", value: 73400 },
-          { month: "Apr", value: 121000 },
-          { month: "May", value: totalRevenue },
-        ],
-        demand: [
-          { category: "Anxiety", value: 36 },
-          { category: "Stress", value: 31 },
-          { category: "Depression", value: 18 },
-          { category: "Career pressure", value: 15 },
-        ],
-      },
+      analytics: { userGrowth, sessionTrends, revenueTrends, demand },
       revenue: {
         platformRevenue,
         counsellorPayouts,
@@ -288,6 +297,18 @@ app.patch(
   "/api/admin/users/:id",
   asyncRoute(authRequired),
   requireRoles("admin"),
+  body("name").optional().trim().escape(),
+  body("status").optional().isIn(["active", "suspended", "approved"]).withMessage("Invalid status"),
+  body("role").optional().trim().escape(),
+  body("specialization").optional().trim().escape(),
+  body("licenseNumber").optional().trim().escape(),
+  body("bio").optional().trim().escape(),
+  body("meetLink").optional().trim(),
+  body("verificationStatus").optional().trim().escape(),
+  body("verificationBadge").optional().trim().escape(),
+  body("counsellorType").optional().trim().escape(),
+  body("sessionPricing").optional().isNumeric(),
+  validate,
   asyncRoute(async (req, res) => {
     const user = await User.findById(req.params.id);
     if (!user) {
@@ -372,6 +393,10 @@ app.patch(
   "/api/admin/counsellor-applications/:id",
   asyncRoute(authRequired),
   requireRoles("admin"),
+  body("status").optional().isIn(["reviewing", "approved", "rejected"]).withMessage("Invalid status"),
+  body("adminNotes").optional().trim().escape(),
+  body("requestedType").optional().isIn(["professional", "mentor"]).withMessage("Invalid counsellor type"),
+  validate,
   asyncRoute(async (req, res) => {
     const application = await CounsellorApplication.findById(req.params.id).populate("user");
     if (!application) {
@@ -449,6 +474,10 @@ app.patch(
   "/api/admin/reviews/:id",
   asyncRoute(authRequired),
   requireRoles("admin"),
+  body("status").optional().isIn(["pending", "approved", "flagged", "removed"]).withMessage("Invalid review status"),
+  body("adminNotes").optional().trim().escape(),
+  body("action").optional().trim().escape(),
+  validate,
   asyncRoute(async (req, res) => {
     const review = await Review.findById(req.params.id).populate("student counsellor appointment");
     if (!review) {
@@ -523,6 +552,16 @@ app.patch(
   "/api/admin/packages/:id",
   asyncRoute(authRequired),
   requireRoles("admin"),
+  body("name").optional().trim().escape(),
+  body("summary").optional().trim().escape(),
+  body("duration").optional().trim().escape(),
+  body("cadence").optional().trim().escape(),
+  body("defaultPrice").optional().isNumeric(),
+  body("multiplier").optional().isNumeric(),
+  body("sessionCount").optional().isNumeric(),
+  body("isActive").optional().isBoolean(),
+  body("theme").optional().trim().escape(),
+  validate,
   asyncRoute(async (req, res) => {
     const pkg = await SupportPackage.findOne({ id: req.params.id });
     if (!pkg) {
@@ -623,6 +662,12 @@ app.patch(
   "/api/admin/therapist-verification/:id",
   asyncRoute(authRequired),
   requireRoles("admin"),
+  body("verificationStatus").optional().trim().escape(),
+  body("verificationBadge").optional().trim().escape(),
+  body("clinicName").optional().trim().escape(),
+  body("clinicAddress").optional().trim().escape(),
+  body("status").optional().trim().escape(),
+  validate,
   asyncRoute(async (req, res) => {
     const counsellor = await User.findById(req.params.id);
     if (!counsellor) { res.status(404).json({ error: "Counsellor not found" }); return; }

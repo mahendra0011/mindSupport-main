@@ -5,8 +5,10 @@ import {
   Bell,
   BookOpen,
   Calendar,
+  Check,
   CheckCircle2,
   ChevronRight,
+  ClipboardList,
   Clock,
   Heart,
   Languages,
@@ -76,12 +78,11 @@ const notificationLabels = {
   appointmentReminders: "Appointment reminders",
 };
 
-const goals = [
-  { title: "Track mood daily for 7 days", progress: 3, total: 7 },
-  { title: "Complete mental health assessment", progress: 0, total: 1 },
-  { title: "Practice breathing exercises 5 times", progress: 2, total: 5 },
-  { title: "Reach out to a friend when feeling down", progress: 1, total: 1 },
-  { title: "Try a new coping strategy", progress: 0, total: 1 },
+const defaultGoals = [
+  { title: "Track mood daily for 7 days", category: "mood", target: 7, unit: "days" },
+  { title: "Complete mental health assessment", category: "assessment", target: 1, unit: "times" },
+  { title: "Journal 3 times this week", category: "journal", target: 3, unit: "entries" },
+  { title: "Attend 2 counselling sessions", category: "session", target: 2, unit: "sessions" },
 ];
 
 const groundingTechniques = [
@@ -121,6 +122,7 @@ const MyWellness = () => {
     chatResponses: true,
     appointmentReminders: true,
   });
+  const [goals, setGoals] = useState([]);
   const [breathing, setBreathing] = useState({ active: false, phase: "Ready", seconds: 0 });
 
   const questions = assessmentType === "gad7" ? gad7Questions : phq9Questions;
@@ -135,7 +137,8 @@ const MyWellness = () => {
 
   const positiveDays = useMemo(() => moodEntries.filter((entry) => Number(entry.mood) >= 4).length, [moodEntries]);
   const weeklyEntries = Math.min(7, moodEntries.length || 4);
-  const completedGoals = goals.filter((goal) => goal.progress >= goal.total).length;
+  const displayGoals = goals.length > 0 ? goals : defaultGoals.map((g) => ({ ...g, progress: 0, target: g.target }));
+  const completedGoals = displayGoals.filter((goal) => (goal.progress || 0) >= (goal.target || 1)).length;
   const latestRiskLevel = assessment?.level || "low";
   const latestScore = assessment?.score ?? 12;
   const latestMood = currentMood || moodEntries.at(-1)?.mood || 4;
@@ -150,12 +153,14 @@ const MyWellness = () => {
 
   const loadWellnessData = useCallback(async () => {
     try {
-      const [moods, latestAssessment] = await Promise.all([
+      const [moods, latestAssessment, goalsData] = await Promise.all([
         api.get("/api/wellness/mood").then(r => r.data),
         api.get("/api/wellness/assessment").then(r => r.data),
+        api.get("/api/wellness/goals").then(r => r.data).catch(() => null),
       ]);
       setMoodEntries(Array.isArray(moods) ? moods : []);
       setAssessment(latestAssessment);
+      if (goalsData && goalsData.length > 0) setGoals(goalsData);
       if (moods?.length) setCurrentMood(Number(moods[moods.length - 1].mood));
     } catch (error) {
       toast({
@@ -374,29 +379,43 @@ const MyWellness = () => {
                   <PanelHeader icon={Target} title="Wellness Goals & Achievements" subtitle="Set and track mental health goals for better well-being" />
                   <div className="mt-2 flex items-center justify-between text-sm">
                     <span>Overall Progress</span>
-                    <span>{completedGoals}/{goals.length} completed</span>
+                    <span>{completedGoals}/{displayGoals.length} completed</span>
                   </div>
-                  <Progress value={pct(completedGoals, goals.length)} className="mt-2 h-3" />
+                  <Progress value={pct(completedGoals, displayGoals.length)} className="mt-2 h-3" />
                   <div className="mt-6 space-y-4">
-                    {goals.map((goal) => (
-                      <div key={goal.title} className="rounded-xl border border-glass-border/25 bg-background/35 p-4">
-                        <div className="flex items-center gap-3">
-                          <span className={`h-4 w-4 rounded-full border ${goal.progress >= goal.total ? "border-emerald-400 bg-emerald-400/25" : "border-foreground/50"}`} />
-                          <div className={`flex-1 font-medium ${goal.progress >= goal.total ? "line-through text-foreground/60" : ""}`}>{goal.title}</div>
-                          <span className="text-xs text-foreground/60">{goal.progress}/{goal.total}</span>
+                    {displayGoals.map((goal, idx) => {
+                      const target = goal.target || 1;
+                      const progress = goal.progress || 0;
+                      return (
+                        <div key={goal.id || goal.title || idx} className="rounded-xl border border-glass-border/25 bg-background/35 p-4">
+                          <div className="flex items-center gap-3">
+                            <span className={`h-4 w-4 rounded-full border ${progress >= target ? "border-emerald-400 bg-emerald-400/25" : "border-foreground/50"}`} />
+                            <div className={`flex-1 font-medium ${progress >= target ? "line-through text-foreground/60" : ""}`}>{goal.title}</div>
+                            <span className="text-xs text-foreground/60">{progress}/{target}</span>
+                          </div>
+                          <Progress value={pct(progress, target)} className="mt-3 h-2" />
                         </div>
-                        <Progress value={pct(goal.progress, goal.total)} className="mt-3 h-2" />
-                      </div>
-                    ))}
+                      );
+                    })}
+                    {goals.length === 0 && (
+                      <p className="text-sm text-foreground/60 text-center py-4">
+                        No goals yet. Track mood, complete an assessment, or book a session to auto-create goals.
+                      </p>
+                    )}
                   </div>
                   <div className="mt-6 rounded-xl bg-gradient-to-r from-primary/15 to-secondary/20 p-5 text-center">
                     <Heart className="h-6 w-6 mx-auto text-primary mb-2" />
                     <div className="font-semibold">Keep going! Small steps lead to big changes.</div>
-                    <div className="text-xs text-foreground/60 mt-1">{goals.length - completedGoals} goals remaining</div>
+                    <div className="text-xs text-foreground/60 mt-1">{displayGoals.length - completedGoals} goals remaining</div>
                   </div>
                 </WellnessPanel>
 
                 <MoodTrends entries={displayEntries} averageMood={averageMood || 4} />
+
+                <WellnessPanel>
+                  <PanelHeader icon={Target} title="Counsellor Assignments" subtitle="Exercises and tasks assigned by your counsellor" />
+                  <AssignmentsSection />
+                </WellnessPanel>
               </TabsContent>
 
               <TabsContent value="assessment" className="dashboard-tab-motion">
@@ -660,6 +679,126 @@ function MoodTrends({ entries, averageMood }) {
         <div className="mt-2 text-sm">You are maintaining a positive mood pattern.</div>
       </div>
     </WellnessPanel>
+  );
+}
+
+function AssignmentsSection() {
+  const [assignments, setAssignments] = useState([]);
+  const [filter, setFilter] = useState("this-week");
+
+  useEffect(() => {
+    let active = true;
+    api.get("/api/assignments/my")
+      .then(({ data }) => { if (active) setAssignments(data || []); })
+      .catch(() => { if (active) setAssignments([]); });
+    return () => { active = false; };
+  }, []);
+
+  const now = new Date();
+  const getFilterStart = () => {
+    if (filter === "today") return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (filter === "this-week") return new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  };
+
+  const filtered = assignments.filter((a) => new Date(a.createdAt) >= getFilterStart());
+  const pending = filtered.filter((a) => a.status === "pending");
+  const completed = filtered.filter((a) => a.status === "completed");
+  const total = filtered.length;
+  const pctDone = total > 0 ? Math.round((completed.length / total) * 100) : 0;
+
+  return (
+    <div className="mt-4 space-y-4">
+      <div className="flex gap-1">
+        {["today", "this-week", "this-month"].map((opt) => (
+          <button
+            key={opt}
+            type="button"
+            onClick={() => setFilter(opt)}
+            className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
+              filter === opt
+                ? "bg-primary/20 text-primary border border-primary/30"
+                : "text-foreground/60 hover:text-foreground/80 hover:bg-background/60"
+            }`}
+          >
+            {opt === "today" ? "Today" : opt === "this-week" ? "This Week" : "This Month"}
+          </button>
+        ))}
+      </div>
+
+      {total === 0 ? (
+        <div className="flex flex-col items-center gap-3 py-6 text-center">
+          <ClipboardList className="h-10 w-10 text-foreground/20" />
+          <p className="text-sm text-foreground/60">No assignments this {filter.replace("this-", "")}.</p>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl bg-background/50 border border-glass-border/30 p-2">
+              <div className="text-lg font-bold">{total}</div>
+              <div className="text-[10px] text-foreground/60">Total</div>
+            </div>
+            <div className="rounded-xl bg-background/50 border border-glass-border/30 p-2">
+              <div className="text-lg font-bold text-emerald-500">{completed.length}</div>
+              <div className="text-[10px] text-foreground/60">Done</div>
+            </div>
+            <div className="rounded-xl bg-background/50 border border-glass-border/30 p-2">
+              <div className="text-lg font-bold text-amber-500">{pending.length}</div>
+              <div className="text-[10px] text-foreground/60">Pending</div>
+            </div>
+          </div>
+          <div>
+            <div className="flex justify-between text-xs mb-1">
+              <span className="text-foreground/60">Progress</span>
+              <span className="font-semibold text-primary">{pctDone}%</span>
+            </div>
+            <Progress value={pctDone} className="h-2" />
+          </div>
+          {pending.length > 0 && (
+            <div>
+              <h4 className="text-sm font-semibold text-foreground/70 mb-2">Pending ({pending.length})</h4>
+              <div className="space-y-2">
+                {pending.map((a) => (
+                  <div key={a.id} className="flex items-start gap-3 rounded-xl border border-glass-border/25 bg-background/35 p-3">
+                    <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-foreground/30 mt-0.5">
+                      <span className="h-2 w-2 rounded-full bg-primary" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium">{a.title}</p>
+                      {a.description && <p className="text-xs text-foreground/60 mt-0.5">{a.description}</p>}
+                      <div className="flex flex-wrap gap-2 mt-1.5 text-[10px] text-foreground/50">
+                        {a.category && <Badge variant="outline" className="text-[10px]">{a.category}</Badge>}
+                        {a.dueDate && <span>Due: {new Date(a.dueDate).toLocaleDateString()}</span>}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {completed.length > 0 && (
+            <details className="group">
+              <summary className="cursor-pointer text-sm font-semibold text-foreground/50 hover:text-foreground/70 transition-colors">
+                Completed ({completed.length})
+              </summary>
+              <div className="mt-2 space-y-2">
+                {completed.map((a) => (
+                  <div key={a.id} className="flex items-start gap-3 rounded-xl border border-emerald-500/10 bg-emerald-500/5 p-3 opacity-70">
+                    <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white mt-0.5">
+                      <Check className="h-3.5 w-3.5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium line-through text-foreground/50">{a.title}</p>
+                      {a.completedAt && <p className="text-[10px] text-emerald-500/70 mt-0.5">Done: {new Date(a.completedAt).toLocaleDateString()}</p>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 

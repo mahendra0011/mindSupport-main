@@ -30,12 +30,6 @@ export const loadCurrentUser = createAsyncThunk("auth/me", async () => {
     const { data } = await api.get("/api/auth/me");
     return data.user;
 });
-export const refreshUserToken = createAsyncThunk("auth/refresh", async (_, { getState }) => {
-    const { auth: { refreshToken } } = getState();
-    if (!refreshToken) throw new Error("No refresh token");
-    const { data } = await api.post("/api/auth/refresh", { refreshToken });
-    return data;
-});
 const authSlice = createSlice({
     name: "auth",
     initialState,
@@ -96,28 +90,16 @@ const authSlice = createSlice({
             state.user = action.payload;
             localStorage.setItem("mindsupport_user", JSON.stringify(action.payload));
         })
-            .addCase(loadCurrentUser.rejected, (state) => {
+            .addCase(loadCurrentUser.rejected, (state, action) => {
             state.status = "failed";
-            state.user = null;
-            state.token = null;
-            clearSession();
+            state.error = action.error?.message || "Session load failed";
+            if (String(action.error?.message || "").includes("401")) {
+              state.user = null;
+              state.token = null;
+              state.refreshToken = null;
+              clearSession();
+            }
         })
-            .addCase(refreshUserToken.pending, (state) => {
-            state.status = "loading";
-        })
-            .addCase(refreshUserToken.fulfilled, (state, action) => {
-            state.status = "succeeded";
-            state.token = action.payload.token;
-            state.refreshToken = action.payload.refreshToken;
-            storeSession(action.payload);
-        })
-            .addCase(refreshUserToken.rejected, (state) => {
-            state.status = "failed";
-            state.user = null;
-            state.token = null;
-            state.refreshToken = null;
-            clearSession();
-        });
     },
 });
 export const { logout, setCredentials } = authSlice.actions;

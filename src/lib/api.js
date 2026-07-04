@@ -14,33 +14,31 @@ function defaultApiBase() {
 }
 
 export const API_BASE = (import.meta?.env?.VITE_API_BASE_URL?.trim?.() || defaultApiBase()).replace(/\/+$/, "");
-export const AUTH_TOKEN_KEY = "mindsupport_token";
 export const AUTH_USER_KEY = "mindsupport_user";
-export const AUTH_REFRESH_KEY = "mindsupport_refresh";
+
+let memoryToken = null;
+let memoryRefreshToken = null;
+
 export function getStoredToken() {
-    return localStorage.getItem(AUTH_TOKEN_KEY);
+    return memoryToken;
 }
+let memoryUser = null;
+
 export function getStoredUser() {
-    try {
-        const raw = localStorage.getItem(AUTH_USER_KEY);
-        return raw ? JSON.parse(raw) : null;
-    }
-    catch {
-        return null;
-    }
+    return memoryUser;
 }
 export function getStoredRefreshToken() {
-    return localStorage.getItem(AUTH_REFRESH_KEY);
+    return memoryRefreshToken;
 }
 export function storeSession(payload) {
-    localStorage.setItem(AUTH_TOKEN_KEY, payload.token);
-    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(payload.user));
-    if (payload.refreshToken) localStorage.setItem(AUTH_REFRESH_KEY, payload.refreshToken);
+    memoryToken = payload.token;
+    memoryUser = payload.user;
+    if (payload.refreshToken) memoryRefreshToken = payload.refreshToken;
 }
 export function clearSession() {
-    localStorage.removeItem(AUTH_TOKEN_KEY);
-    localStorage.removeItem(AUTH_USER_KEY);
-    localStorage.removeItem(AUTH_REFRESH_KEY);
+    memoryToken = null;
+    memoryRefreshToken = null;
+    memoryUser = null;
     fetch(apiUrl("/api/auth/logout"), { method: "POST", credentials: "include" }).catch(() => {});
 }
 export function apiUrl(path) {

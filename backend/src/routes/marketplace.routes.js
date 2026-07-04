@@ -150,7 +150,6 @@ function publicCounsellorProfile(user) {
   return {
     id: String(user._id),
     name: user.name,
-    email: user.email,
     specialization: user.specialization,
     bio: user.bio,
     gender: user.gender || "",
@@ -365,6 +364,9 @@ app.post(
       }
       if (String(userPackage.counsellor?._id || userPackage.counsellor) !== String(counsellor._id)) {
         res.status(400).json({ error: "Package is for a different counsellor" }); return;
+      }
+      if (String(userPackage.user?._id || userPackage.user) !== String(req.user._id)) {
+        res.status(403).json({ error: "Package does not belong to you" }); return;
       }
       if (userPackage.minCadenceDays > 0 && userPackage.lastSessionDate) {
         const daysSince = Math.floor((Date.now() - new Date(userPackage.lastSessionDate).getTime()) / (1000 * 60 * 60 * 24));

@@ -1,6 +1,6 @@
 import { uploadToCloudinary, generateUploadSignature } from "../services/cloudinaryService.js";
 
-const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/svg+xml"];
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 
 function validateImageUpload(image) {
@@ -15,10 +15,10 @@ function validateImageUpload(image) {
   // Check mime type from data URI
   const mimeMatch = image.match(/^data:(image\/\w+);base64,/);
   if (!mimeMatch) {
-    return "Invalid image format. Use JPEG, PNG, WebP, GIF, or SVG.";
+    return "Invalid image format. Use JPEG, PNG, WebP, or GIF.";
   }
   if (!ALLOWED_IMAGE_TYPES.includes(mimeMatch[1])) {
-    return `Unsupported image type: ${mimeMatch[1]}. Allowed: JPEG, PNG, WebP, GIF, SVG.`;
+    return `Unsupported image type: ${mimeMatch[1]}. Allowed: JPEG, PNG, WebP, GIF.`;
   }
   return null;
 }

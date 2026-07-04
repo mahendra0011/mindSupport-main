@@ -136,7 +136,7 @@ applyJsonTransform(otpVerificationSchema);
 const resourceSchema = new mongoose.Schema(
   {
     title: { type: String, required: true },
-    type: { type: String, enum: ["video", "article"], default: "article" },
+    type: { type: String, enum: ["video", "article", "audiobook", "audio", "pdf", "blog"], default: "article" },
     category: { type: String, default: "General" },
     language: { type: String, default: "English" },
     url: { type: String, required: true },
@@ -184,6 +184,8 @@ const appointmentSchema = new mongoose.Schema(
   { timestamps: true }
 );
 applyJsonTransform(appointmentSchema);
+appointmentSchema.index({ student: 1, status: 1 });
+appointmentSchema.index({ counsellor: 1, date: 1 });
 
 const reviewSchema = new mongoose.Schema(
   {
@@ -246,6 +248,7 @@ const messageSchema = new mongoose.Schema(
   { timestamps: true }
 );
 applyJsonTransform(messageSchema);
+messageSchema.index({ from: 1, to: 1, deletedAt: 1 });
 
 const paymentSchema = new mongoose.Schema(
   {
@@ -275,12 +278,15 @@ const notificationSchema = new mongoose.Schema(
     title: { type: String, required: true },
     message: { type: String, required: true },
     read: { type: Boolean, default: false },
+    readBy: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
     metadata: { type: Map, of: String, default: {} },
     readAt: Date,
   },
   { timestamps: true }
 );
 applyJsonTransform(notificationSchema);
+notificationSchema.index({ user: 1, createdAt: -1 });
+notificationSchema.index({ audienceRole: 1, createdAt: -1 });
 
 const peerPostSchema = new mongoose.Schema(
   {
@@ -297,6 +303,7 @@ const peerPostSchema = new mongoose.Schema(
   { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } }
 );
 applyJsonTransform(peerPostSchema);
+peerPostSchema.index({ category: 1, created_at: -1 });
 
 const peerCommentSchema = new mongoose.Schema(
   {
@@ -482,6 +489,54 @@ const consentFormSchema = new mongoose.Schema({
 applyJsonTransform(consentFormSchema);
 const ConsentForm = mongoose.model("ConsentForm", consentFormSchema);
 
+const wellnessGoalSchema = new mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  title: { type: String, required: true, trim: true },
+  description: { type: String, default: "" },
+  category: { type: String, enum: ["mood", "assessment", "journal", "session", "custom"], default: "custom" },
+  target: { type: Number, default: 1 },
+  progress: { type: Number, default: 0 },
+  unit: { type: String, default: "times" },
+  status: { type: String, enum: ["active", "completed", "archived"], default: "active" },
+  completedAt: Date,
+  dueDate: Date,
+}, { timestamps: true });
+applyJsonTransform(wellnessGoalSchema);
+const WellnessGoal = mongoose.model("WellnessGoal", wellnessGoalSchema);
+
+const prescriptionSchema = new mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  counsellor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  appointment: { type: mongoose.Schema.Types.ObjectId, ref: "Appointment" },
+  clinicName: { type: String, default: "" },
+  diagnosis: { type: String, default: "" },
+  notes: { type: String, default: "" },
+  followUpDate: Date,
+  medicines: [{
+    name: { type: String, required: true },
+    dosage: { type: String, default: "" },
+    frequency: { type: String, default: "" },
+    duration: { type: String, default: "" },
+    notes: { type: String, default: "" },
+  }],
+}, { timestamps: true });
+applyJsonTransform(prescriptionSchema);
+const Prescription = mongoose.model("Prescription", prescriptionSchema);
+
+const assignmentSchema = new mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  counsellor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  appointment: { type: mongoose.Schema.Types.ObjectId, ref: "Appointment" },
+  title: { type: String, required: true, trim: true },
+  description: { type: String, default: "" },
+  category: { type: String, enum: ["exercise", "journal", "reading", "practice", "other"], default: "other" },
+  status: { type: String, enum: ["pending", "completed"], default: "pending" },
+  dueDate: Date,
+  completedAt: Date,
+}, { timestamps: true });
+applyJsonTransform(assignmentSchema);
+const Assignment = mongoose.model("Assignment", assignmentSchema);
+
 const counsellorReportSchema = new mongoose.Schema({
   reporter: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
   counsellor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
@@ -518,4 +573,7 @@ export {
   IntakeForm,
   ConsentForm,
   CounsellorReport,
+  WellnessGoal,
+  Prescription,
+  Assignment,
 };

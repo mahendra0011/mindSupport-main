@@ -257,14 +257,23 @@ app.get(
       };
     });
     if (monthly.length === 0) {
-      monthly = [
-        { month: "Jan", revenue: 6200, payout: 6076, platformFee: 124 },
-        { month: "Feb", revenue: 8100, payout: 7938, platformFee: 162 },
-        { month: "Mar", revenue: 9300, payout: 9114, platformFee: 186 },
-        { month: "Apr", revenue: 11200, payout: 10976, platformFee: 224 },
-        { month: "May", revenue: sessionRevenue || 13500, payout: counsellorPayout || 13230, platformFee: platformFee || 270 },
-      ];
+      const currentMonth = monthNames[new Date().getMonth()] || "N/A";
+      monthly = [{ month: currentMonth, revenue: 0, payout: 0, platformFee: 0 }];
     }
+    const avgAttendance = patients.length > 0
+      ? Math.round(patients.reduce((s, p) => s + (p.attendance || 0), 0) / patients.length)
+      : 0;
+    const allPatientMoods = moodEntries.map((m) => m.mood).filter((v) => v >= 1 && v <= 5);
+    const avgMood = allPatientMoods.length > 0
+      ? Math.round((allPatientMoods.reduce((s, v) => s + v, 0) / allPatientMoods.length) * 20)
+      : 0;
+    const latestGad7Scores = [...latestAssessmentByUser.values()].filter((a) => a.type === "gad7").map((a) => a.score);
+    const avgGad7 = latestGad7Scores.length > 0
+      ? Math.round((1 - (latestGad7Scores.reduce((s, v) => s + v, 0) / latestGad7Scores.length) / 21) * 100)
+      : 50;
+    const avgProgress = patients.length > 0
+      ? Math.round(patients.reduce((s, p) => s + (p.progress || 0), 0) / patients.length)
+      : 0;
     res.json({
       profile: publicUser(req.user),
       stats: {
@@ -280,10 +289,10 @@ app.get(
       appointments: await normalizeAppointmentsWithReviewStatus(appointments, req.user),
       patients,
       progress: [
-        { label: "Mood improvement", value: 72 },
-        { label: "Anxiety reduction", value: 61 },
-        { label: "Session attendance", value: 88 },
-        { label: "Recovery progress", value: 68 },
+        { label: "Mood improvement", value: avgMood },
+        { label: "Anxiety reduction", value: avgGad7 },
+        { label: "Session attendance", value: avgAttendance },
+        { label: "Recovery progress", value: avgProgress },
       ],
       messages: messages.map((message) => normalizeMessage(message, req.user)),
       earnings: {
@@ -351,12 +360,10 @@ app.put(
   "/api/counsellor/packages",
   asyncRoute(authRequired),
   requireRoles("counsellor"),
+  body("packages").isArray({ min: 1 }).withMessage("Packages must be a non-empty array"),
+  validate,
   asyncRoute(async (req, res) => {
     const packages = req.body?.packages;
-    if (!Array.isArray(packages)) {
-      res.status(400).json({ error: "Packages must be an array" });
-      return;
-    }
     req.user.customPackages = packages.map((pkg) => ({
       id: String(pkg.id || "").toLowerCase().replace(/\s+/g, "-"),
       name: String(pkg.name || "").trim(),

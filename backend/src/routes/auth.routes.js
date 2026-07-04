@@ -1,3 +1,17 @@
+import crypto from "node:crypto";
+import { body, validationResult } from "express-validator";
+import { sendOtpEmail, sendWelcomeEmail } from "../services/emailService.js";
+import { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_CALLBACK_URL, CLIENT_ORIGIN } from "../config/env.js";
+
+const validate = (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ error: errors.array().map((e) => e.msg).join(". ") });
+    return;
+  }
+  next();
+};
+
 export function registerAuthRoutes(app, context) {
   const {
     Appointment,
@@ -54,6 +68,9 @@ export function registerAuthRoutes(app, context) {
     requireRoles,
     scoreAssessment,
     signToken,
+    signRefreshToken,
+    setTokenCookie,
+    clearTokenCookie,
     todayYMD,
   } = context;
 
@@ -70,6 +87,14 @@ app.get("/api/health", (_req, res) => {
 
 app.post(
   "/api/auth/register",
+  body("email").isEmail().withMessage("Valid email is required").normalizeEmail(),
+  body("password")
+    .isLength({ min: 8 }).withMessage("Password must be at least 8 characters")
+    .matches(/[A-Z]/).withMessage("Password must contain an uppercase letter")
+    .matches(/[a-z]/).withMessage("Password must contain a lowercase letter")
+    .matches(/[0-9]/).withMessage("Password must contain a number"),
+  body("name").trim().isLength({ min: 1 }).withMessage("Name is required").escape(),
+  validate,
   asyncRoute(async (req, res) => {
     const { name, email, password, phone } = req.body || {};
     const requestedRole = normalizeRole(req.body?.role || req.body?.accountType || "user");
@@ -81,8 +106,20 @@ app.post(
       res.status(400).json({ error: "Name, email and password are required" });
       return;
     }
-    if (String(password).length < 6) {
-      res.status(400).json({ error: "Password must be at least 6 characters" });
+    if (String(password).length < 8) {
+      res.status(400).json({ error: "Password must be at least 8 characters" });
+      return;
+    }
+    if (!/[A-Z]/.test(password)) {
+      res.status(400).json({ error: "Password must contain an uppercase letter" });
+      return;
+    }
+    if (!/[a-z]/.test(password)) {
+      res.status(400).json({ error: "Password must contain a lowercase letter" });
+      return;
+    }
+    if (!/[0-9]/.test(password)) {
+      res.status(400).json({ error: "Password must contain a number" });
       return;
     }
     const requestedUsername = await makeUniqueUsername(req.body?.username || name || email);
@@ -182,8 +219,42 @@ app.post(
         metadata: { applicationId: String(application._id), userId: String(user._id) },
       });
     }
+
+    // Send welcome email and auto-request OTP for email verification
+    try {
+      await sendWelcomeEmail(email, fullName || name);
+    } catch (emailError) {
+      console.warn("[auth] Welcome email send failed:", emailError?.message);
+    }
+
+    // Auto-generate and send OTP for email verification
+    try {
+      const otpCode = generateOtpCode();
+      const codeHash = await bcrypt.hash(otpCode, 10);
+      await OtpVerification.updateMany({ user: user._id, consumedAt: { $exists: false } }, { consumedAt: new Date() });
+      await OtpVerification.create({
+        user: user._id,
+        channel: "email",
+        destination: email,
+        codeHash,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      });
+      await sendOtpEmail(email, otpCode, fullName || name);
+    } catch (otpError) {
+      console.warn("[auth] OTP email send failed:", otpError?.message);
+    }
+
+    const refreshToken = signRefreshToken(user);
+    const refreshTokenHash = await bcrypt.hash(refreshToken, 10);
+    user.refreshToken = refreshTokenHash;
+    user.refreshTokenExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await user.save();
+
+    const token = signToken(user);
+    setTokenCookie(res, token);
     res.status(201).json({
-      token: signToken(user),
+      token,
+      refreshToken,
       user: publicUser(user),
       application: normalizeApplication(application),
       approvalPending: requestedRole === "counsellor",
@@ -193,6 +264,9 @@ app.post(
 
 app.post(
   "/api/auth/login",
+  body("email").isEmail().withMessage("Valid email is required").normalizeEmail(),
+  body("password").isLength({ min: 1 }).withMessage("Password is required"),
+  validate,
   asyncRoute(async (req, res) => {
     const { email, password } = req.body || {};
     const identifier = String(email || req.body?.username || "").trim().toLowerCase();
@@ -205,14 +279,63 @@ app.post(
       res.status(403).json({ error: "Account suspended" });
       return;
     }
+
+    // Device tracking
+    const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.ip || "unknown";
+    const userAgent = req.headers["user-agent"] || "unknown";
+    const deviceFingerprint = `${ip}|${userAgent}`;
+    const knownDevice = user.loginHistory?.some((entry) => entry.deviceFingerprint === deviceFingerprint);
+
+    if (!knownDevice && user.loginHistory?.length > 0) {
+      try {
+        const { sendBrevoEmail } = await import("../services/emailService.js");
+        await sendBrevoEmail({
+          to: user.email,
+          subject: "New login to your MindSupport account",
+          htmlContent: `
+            <h2>New sign-in detected</h2>
+            <p>Hi ${user.name},</p>
+            <p>Your MindSupport account was just accessed from:</p>
+            <ul>
+              <li><strong>IP:</strong> ${ip}</li>
+              <li><strong>Browser:</strong> ${userAgent}</li>
+              <li><strong>Time:</strong> ${new Date().toLocaleString("en-IN")}</li>
+            </ul>
+            <p>If this was you, you can ignore this email. If not, please change your password immediately.</p>`,
+        });
+      } catch (emailError) {
+        console.warn("[auth] New device alert email failed:", emailError?.message);
+      }
+    }
+
+    const MAX_LOGIN_HISTORY = 20;
+    user.loginHistory = [
+      { ip, userAgent, timestamp: new Date(), deviceFingerprint },
+      ...(user.loginHistory || []).slice(0, MAX_LOGIN_HISTORY - 1),
+    ];
+
+    // Refresh token rotation
+    const refreshToken = signRefreshToken(user);
+    const refreshTokenHash = await bcrypt.hash(refreshToken, 10);
+    const refreshTokenExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    user.refreshToken = refreshTokenHash;
+    user.refreshTokenExpiresAt = refreshTokenExpiresAt;
     user.lastLoginAt = new Date();
     await user.save();
-    res.json({ token: signToken(user), user: publicUser(user) });
+
+    const token = signToken(user);
+    setTokenCookie(res, token);
+    res.json({ token, refreshToken, user: publicUser(user) });
   })
 );
 
 app.get("/api/auth/me", asyncRoute(authRequired), (req, res) => {
   res.json({ user: publicUser(req.user) });
+});
+
+app.post("/api/auth/logout", (_req, res) => {
+  clearTokenCookie(res);
+  res.json({ message: "Signed out" });
 });
 
 app.post(
@@ -231,6 +354,14 @@ app.post(
       codeHash,
       expiresAt: new Date(Date.now() + 10 * 60 * 1000),
     });
+
+    // Send OTP via Brevo email
+    try {
+      await sendOtpEmail(destination, code, req.user.name);
+    } catch (emailError) {
+      console.warn("[auth] OTP email send failed:", emailError?.message);
+    }
+
     res.status(201).json({
       message: `OTP sent to your ${channel}.`,
       channel,
@@ -267,6 +398,206 @@ app.post(
   })
 );
 
+// Google OAuth routes
+app.get("/api/auth/google", (req, res) => {
+  if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID === "your_google_client_id_here") {
+    res.status(501).json({ error: "Google OAuth is not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env" });
+    return;
+  }
+  const redirectUri = encodeURIComponent(GOOGLE_CALLBACK_URL);
+  const scope = encodeURIComponent("email profile");
+  const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${GOOGLE_CLIENT_ID}&redirect_uri=${redirectUri}&response_type=code&scope=${scope}&access_type=offline&prompt=consent`;
+  res.redirect(authUrl);
+});
+
+app.get("/api/auth/google/callback", asyncRoute(async (req, res) => {
+  const { code } = req.query;
+  if (!code) {
+    res.redirect(`${CLIENT_ORIGIN}/login?error=google_auth_failed`);
+    return;
+  }
+
+  try {
+    // Exchange code for tokens
+    const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code,
+        client_id: GOOGLE_CLIENT_ID,
+        client_secret: GOOGLE_CLIENT_SECRET,
+        redirect_uri: GOOGLE_CALLBACK_URL,
+        grant_type: "authorization_code",
+      }),
+    });
+
+    if (!tokenResponse.ok) {
+      throw new Error("Failed to exchange Google auth code");
+    }
+
+    const tokenData = await tokenResponse.json();
+    const { id_token, access_token } = tokenData;
+
+    // Get user info from Google
+    const userInfoResponse = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+      headers: { Authorization: `Bearer ${access_token}` },
+    });
+
+    if (!userInfoResponse.ok) {
+      throw new Error("Failed to get Google user info");
+    }
+
+    const googleUser = await userInfoResponse.json();
+    const googleEmail = googleUser.email;
+    const googleName = googleUser.name || googleUser.given_name || "Google User";
+    const googlePicture = googleUser.picture || "";
+
+    // Find or create user
+    let user = await User.findOne({ email: googleEmail });
+
+    if (!user) {
+      // Create new user from Google profile
+      const requestedUsername = await makeUniqueUsername(googleName);
+      user = await User.create({
+        name: googleName,
+        username: requestedUsername,
+        email: googleEmail,
+        role: "user",
+        status: "active",
+        profilePhotoUrl: googlePicture,
+        otpVerified: true,
+        otpVerifiedAt: new Date(),
+      });
+    }
+
+    // Generate tokens
+    const refreshToken = signRefreshToken(user);
+    const refreshTokenHash = await bcrypt.hash(refreshToken, 10);
+    user.refreshToken = refreshTokenHash;
+    user.refreshTokenExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await user.save();
+
+    const token = signToken(user);
+    setTokenCookie(res, token);
+    const redirectUrl = `${CLIENT_ORIGIN}/auth/google/success?token=${token}&refreshToken=${refreshToken}`;
+    res.redirect(redirectUrl);
+  } catch (error) {
+    console.error("[auth] Google OAuth error:", error);
+    res.redirect(`${CLIENT_ORIGIN}/login?error=google_auth_failed`);
+  }
+}));
+
+// Refresh token rotation endpoint
+app.post(
+  "/api/auth/refresh",
+  body("refreshToken").notEmpty().withMessage("Refresh token is required"),
+  validate,
+  asyncRoute(async (req, res) => {
+    const { refreshToken } = req.body;
+    const user = await User.findOne({
+      refreshTokenExpiresAt: { $gt: new Date() },
+    });
+    if (!user || !user.refreshToken) {
+      res.status(401).json({ error: "Invalid or expired refresh token" });
+      return;
+    }
+    const isValid = await bcrypt.compare(refreshToken, user.refreshToken);
+    if (!isValid) {
+      res.status(401).json({ error: "Invalid refresh token" });
+      return;
+    }
+
+    // Rotate refresh token
+    const newRefreshToken = signRefreshToken(user);
+    const refreshTokenHash = await bcrypt.hash(newRefreshToken, 10);
+    user.refreshToken = refreshTokenHash;
+    user.refreshTokenExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await user.save();
+
+    const token = signToken(user);
+    setTokenCookie(res, token);
+    res.json({ token, refreshToken: newRefreshToken, user: publicUser(user) });
+  })
+);
+
+// Forgot password - send reset link
+app.post(
+  "/api/auth/forgot-password",
+  body("email").isEmail().withMessage("Valid email is required").normalizeEmail(),
+  validate,
+  asyncRoute(async (req, res) => {
+    const { email } = req.body;
+    const user = await User.findOne({ email: String(email).toLowerCase() });
+    // Always return success to prevent email enumeration
+    if (!user) {
+      res.json({ message: "If that email is registered, a reset link has been sent." });
+      return;
+    }
+
+    const resetToken = crypto.randomBytes(32).toString("hex");
+    const resetTokenHash = await bcrypt.hash(resetToken, 10);
+    user.resetPasswordToken = resetTokenHash;
+    user.resetPasswordExpiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+    await user.save();
+
+    const resetUrl = `${CLIENT_ORIGIN}/reset-password?token=${resetToken}&email=${encodeURIComponent(email)}`;
+
+    try {
+      const { sendBrevoEmail } = await import("../services/emailService.js");
+      await sendBrevoEmail({
+        to: email,
+        subject: "Reset your MindSupport password",
+        htmlContent: `
+          <h2>Password reset request</h2>
+          <p>Hi ${user.name},</p>
+          <p>Click the link below to reset your password. This link expires in 1 hour.</p>
+          <p><a href="${resetUrl}" style="display: inline-block; padding: 12px 24px; background: #4f7cff; color: white; text-decoration: none; border-radius: 8px;">Reset Password</a></p>
+          <p>If you didn't request this, you can safely ignore this email.</p>`,
+      });
+    } catch (emailError) {
+      console.warn("[auth] Password reset email failed:", emailError?.message);
+    }
+
+    res.json({ message: "If that email is registered, a reset link has been sent." });
+  })
+);
+
+// Reset password
+app.post(
+  "/api/auth/reset-password",
+  body("token").notEmpty().withMessage("Reset token is required"),
+  body("password")
+    .isLength({ min: 8 }).withMessage("Password must be at least 8 characters")
+    .matches(/[A-Z]/).withMessage("Password must contain an uppercase letter")
+    .matches(/[a-z]/).withMessage("Password must contain a lowercase letter")
+    .matches(/[0-9]/).withMessage("Password must contain a number"),
+  validate,
+  asyncRoute(async (req, res) => {
+    const { token, password } = req.body;
+    const user = await User.findOne({
+      resetPasswordExpiresAt: { $gt: new Date() },
+    });
+    if (!user || !user.resetPasswordToken) {
+      res.status(400).json({ error: "Invalid or expired reset token" });
+      return;
+    }
+    const isValid = await bcrypt.compare(token, user.resetPasswordToken);
+    if (!isValid) {
+      res.status(400).json({ error: "Invalid or expired reset token" });
+      return;
+    }
+
+    user.passwordHash = await bcrypt.hash(password, 12);
+    user.resetPasswordToken = "";
+    user.resetPasswordExpiresAt = undefined;
+    user.refreshToken = "";
+    user.refreshTokenExpiresAt = undefined;
+    await user.save();
+
+    res.json({ message: "Password reset successful. Please sign in with your new password." });
+  })
+);
+
 app.put(
   "/api/users/me",
   asyncRoute(authRequired),
@@ -287,6 +618,11 @@ app.put(
       "responseTime",
       "profilePhotoUrl",
       "linkedin",
+      "clinicName",
+      "clinicAddress",
+      "clinicMapLink",
+      "city",
+      "gender",
     ];
     for (const key of allowed) {
       if (key in req.body) req.user[key] = req.body[key];
@@ -308,7 +644,7 @@ app.put(
       const currentPrices = req.user.supportPlanPrices?.toObject?.() || req.user.supportPlanPrices || {};
       const source = req.body.supportPlanPrices || {};
       const nextPrices = { ...currentPrices };
-      for (const key of ["shortTerm", "mediumTerm", "longTerm"]) {
+      for (const key of ["oneTime", "shortTerm", "mediumTerm", "longTerm"]) {
         if (key in source) {
           const price = Number(source[key]);
           if (!Number.isFinite(price) || price < 1) {

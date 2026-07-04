@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { body, validationResult } from "express-validator";
 
 const validate = (req, res, next) => {
@@ -8,6 +9,11 @@ const validate = (req, res, next) => {
   }
   next();
 };
+
+function guestKey(req) {
+  const raw = `${req.ip || "unknown"}|${req.headers["user-agent"] || "unknown"}`;
+  return crypto.createHash("sha256").update(raw).digest("hex").slice(0, 16);
+}
 
 export function registerWellnessRoutes(app, context) {
   const {
@@ -86,7 +92,7 @@ app.post(
     const mood = Number(req.body.mood);
     const entry = await MoodEntry.create({
       user: req.user?._id,
-      userKey: req.user ? undefined : req.body?.user_id || "guest_user",
+      userKey: req.user ? undefined : guestKey(req),
       mood,
       note: req.body?.note || "",
       date: req.body?.date || todayYMD(),
@@ -99,7 +105,7 @@ app.get(
   "/api/wellness/mood",
   asyncRoute(authOptional),
   asyncRoute(async (req, res) => {
-    const query = req.user ? { user: req.user._id } : { userKey: req.query.user_id || "guest_user" };
+    const query = req.user ? { user: req.user._id } : { userKey: guestKey(req) };
     const entries = await MoodEntry.find(query).sort({ date: 1 }).limit(60);
     res.json(entries);
   })
@@ -117,7 +123,7 @@ app.post(
     const result = scoreAssessment(type, responses);
     const assessment = await Assessment.create({
       user: req.user?._id,
-      userKey: req.user ? undefined : req.body?.user_id || "guest_user",
+      userKey: req.user ? undefined : guestKey(req),
       type,
       responses,
       ...result,
@@ -130,7 +136,7 @@ app.get(
   "/api/wellness/assessment",
   asyncRoute(authOptional),
   asyncRoute(async (req, res) => {
-    const query = req.user ? { user: req.user._id } : { userKey: req.query.user_id || "guest_user" };
+    const query = req.user ? { user: req.user._id } : { userKey: guestKey(req) };
     const assessment = await Assessment.findOne(query).sort({ createdAt: -1 });
     res.json(assessment || null);
   })
@@ -139,7 +145,7 @@ app.get(
 app.post(
   "/api/wellness/emergency",
   asyncRoute(authRequired),
-  requireRoles("user", "admin"),
+  requireRoles("user", "admin", "counsellor"),
   body("message").optional().trim().escape(),
   body("type").optional().trim().escape(),
   validate,

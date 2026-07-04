@@ -1,3 +1,14 @@
+import { body, validationResult } from "express-validator";
+
+const validate = (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ error: errors.array().map((e) => e.msg).join(". ") });
+    return;
+  }
+  next();
+};
+
 export function registerCommunicationRoutes(app, context) {
   const {
     Appointment,
@@ -149,6 +160,10 @@ app.get(
 
 app.post(
   "/api/messages",
+  body("text").trim().isLength({ min: 1 }).withMessage("Message text is required").escape(),
+  body("subject").optional().trim().escape(),
+  body("to").optional().trim(),
+  validate,
   asyncRoute(authRequired),
   asyncRoute(async (req, res) => {
     const recipient = await findUserByIdentifier(req.body?.to);
@@ -249,6 +264,8 @@ app.patch(
 
 app.patch(
   "/api/messages/:id",
+  body("text").trim().isLength({ min: 1 }).withMessage("Message text is required").escape(),
+  validate,
   asyncRoute(authRequired),
   asyncRoute(async (req, res) => {
     const message = await Message.findOne({ _id: req.params.id, from: req.user._id, deletedAt: null });
@@ -297,6 +314,8 @@ app.delete(
 
 app.post(
   "/api/messages/:id/reactions",
+  body("emoji").trim().isLength({ min: 1 }).withMessage("Emoji is required").escape(),
+  validate,
   asyncRoute(authRequired),
   asyncRoute(async (req, res) => {
     const emoji = String(req.body?.emoji || "").trim().slice(0, 16);

@@ -6,10 +6,12 @@ import { registerNotificationRoutes } from "./notifications.routes.js";
 import { registerCounsellorRoutes } from "./counsellor.routes.js";
 import { registerAdminRoutes } from "./admin.routes.js";
 import { registerMarketplaceRoutes } from "./marketplace.routes.js";
+import { registerPackageRoutes } from "./packages.routes.js";
 import { registerResourceRoutes } from "./resources.routes.js";
 import { registerPeerRoutes } from "./peer.routes.js";
 import { registerWellnessRoutes } from "./wellness.routes.js";
 import { registerAnalyticsRoutes } from "./analytics.routes.js";
+import { registerUploadRoutes } from "./upload.routes.js";
 
 export function registerRoutes(app, context) {
   registerAuthRoutes(app, context);
@@ -20,8 +22,10 @@ export function registerRoutes(app, context) {
   registerCounsellorRoutes(app, context);
   registerAdminRoutes(app, context);
   registerMarketplaceRoutes(app, context);
+  registerPackageRoutes(app, context);
   registerResourceRoutes(app, context);
   registerPeerRoutes(app, context);
   registerWellnessRoutes(app, context);
   registerAnalyticsRoutes(app, context);
+  registerUploadRoutes(app, context);
 }

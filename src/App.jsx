@@ -68,7 +68,9 @@ const App = () => (<QueryClientProvider client={queryClient}>
             <Route path="/auth/google/success" element={<GoogleAuthSuccess />}/>
             <Route path="/forgot-password" element={<ForgotPassword />}/>
             <Route path="/reset-password" element={<ResetPassword />}/>
-            <Route path="/intake/:packageId" element={<IntakeFormPage />} />
+             <Route path="/intake/:packageId" element={<ProtectedRoute roles={["user", "admin"]}>
+                   <IntakeFormPage />
+                 </ProtectedRoute>}/>
             <Route path="/about" element={<About />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />}/>

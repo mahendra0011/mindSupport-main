@@ -1,3 +1,14 @@
+import { body, validationResult } from "express-validator";
+
+const validate = (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ error: errors.array().map((e) => e.msg).join(". ") });
+    return;
+  }
+  next();
+};
+
 export function registerPeerRoutes(app, context) {
   const {
     Appointment,
@@ -75,6 +86,10 @@ app.get(
 app.post(
   "/api/peer/posts",
   asyncRoute(authOptional),
+  body("content").trim().isLength({ min: 1 }).withMessage("Content is required").escape(),
+  body("category").optional().trim().escape(),
+  body("alias").optional().trim().escape(),
+  validate,
   asyncRoute(async (req, res) => {
     const content = String(req.body?.content || "").trim();
     if (!content) {
@@ -97,6 +112,9 @@ app.post(
 
 app.post(
   "/api/peer/posts/:post_id/vote",
+  asyncRoute(authRequired),
+  body("direction").isIn(["up", "down"]).withMessage("Vote direction must be up or down"),
+  validate,
   asyncRoute(async (req, res) => {
     const post = await PeerPost.findById(req.params.post_id);
     if (!post) {
@@ -113,6 +131,8 @@ app.post(
 app.patch(
   "/api/peer/posts/:post_id",
   asyncRoute(authOptional),
+  body("content").optional().trim().escape(),
+  validate,
   asyncRoute(async (req, res) => {
     const post = await PeerPost.findById(req.params.post_id);
     if (!post) {
@@ -168,6 +188,10 @@ app.get(
 app.post(
   "/api/peer/comments",
   asyncRoute(authOptional),
+  body("post_id").notEmpty().withMessage("Post ID is required"),
+  body("content").trim().isLength({ min: 1 }).withMessage("Comment is required").escape(),
+  body("alias").optional().trim().escape(),
+  validate,
   asyncRoute(async (req, res) => {
     const content = String(req.body?.content || "").trim();
     if (!content || !req.body?.post_id) {
@@ -189,8 +213,41 @@ app.post(
 );
 
 app.post(
+  "/api/peer/emergency-contact",
+  asyncRoute(authOptional),
+  body("contact").trim().isLength({ min: 1 }).withMessage("Contact is required").escape(),
+  body("alias").optional().trim().escape(),
+  validate,
+  asyncRoute(async (req, res) => {
+    const contact = String(req.body?.contact || "").trim();
+    if (!contact) {
+      res.status(400).json({ error: "Contact number is required" });
+      return;
+    }
+    await createNotification({
+      audienceRole: "admin",
+      type: "emergency",
+      title: "Peer Support Emergency Contact",
+      message: `User (alias: ${req.body?.alias || "Anonymous"}) submitted contact: ${contact} for emergency outreach.`,
+      metadata: {
+        source: "peer-support",
+        userName: req.user?.name || req.body?.alias || "Anonymous",
+        userEmail: req.user?.email || "",
+        contact,
+        userId: req.user ? String(req.user._id) : "",
+      },
+    });
+    res.json({ success: true });
+  })
+);
+
+app.post(
   "/api/peer/reports",
   asyncRoute(authOptional),
+  body("reason").trim().isLength({ min: 1 }).withMessage("Reason is required").escape(),
+  body("post_id").optional().trim(),
+  body("comment_id").optional().trim(),
+  validate,
   asyncRoute(async (req, res) => {
     await PeerReport.create({
       post_id: req.body?.post_id,

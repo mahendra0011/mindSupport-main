@@ -1,4 +1,16 @@
+import { body, validationResult } from "express-validator";
 import { YOUTUBE_API_KEY } from "../config/env.js";
+
+const VALID_TYPES = ["video", "article", "audiobook", "audio", "pdf", "blog"];
+
+const validate = (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ error: errors.array().map((e) => e.msg).join(". ") });
+    return;
+  }
+  next();
+};
 
 const languageCodes = {
   english: "en",
@@ -88,12 +100,8 @@ export function registerResourceRoutes(app, context) {
   app.get(
     "/api/resources",
     asyncRoute(async (req, res) => {
-      const query = { type: { $ne: "audio" } };
-      if (req.query.type && String(req.query.type) !== "audio") query.type = String(req.query.type);
-      if (String(req.query.type) === "audio") {
-        res.json([]);
-        return;
-      }
+      const query = {};
+      if (req.query.type && VALID_TYPES.includes(String(req.query.type))) query.type = String(req.query.type);
       if (req.query.category) query.category = new RegExp(String(req.query.category), "i");
       if (req.query.language) query.language = new RegExp(String(req.query.language), "i");
       if (req.query.q) {
@@ -120,10 +128,18 @@ export function registerResourceRoutes(app, context) {
     "/api/resources",
     asyncRoute(authRequired),
     requireRoles("admin", "counsellor"),
+    body("title").notEmpty().trim().escape().withMessage("Title is required"),
+    body("type").isIn(VALID_TYPES).withMessage("Type must be video, article, audiobook, audio, pdf, or blog"),
+    body("category").optional().trim().escape(),
+    body("language").optional().trim().escape(),
+    body("url").optional().trim(),
+    body("description").optional().trim().escape(),
+    body("tags").optional().isArray(),
+    validate,
     asyncRoute(async (req, res) => {
       const resource = await Resource.create({
         title: req.body?.title,
-        type: req.body?.type === "video" ? "video" : "article",
+        type: VALID_TYPES.includes(req.body?.type) ? req.body.type : "article",
         category: req.body?.category || "General",
         language: req.body?.language || "English",
         url: req.body?.url,
@@ -134,6 +150,60 @@ export function registerResourceRoutes(app, context) {
         createdBy: req.user._id,
       });
       res.status(201).json(resource);
+    })
+  );
+
+  app.get(
+    "/api/resources/mine",
+    asyncRoute(authRequired),
+    requireRoles("counsellor", "admin"),
+    asyncRoute(async (req, res) => {
+      const resources = await Resource.find({ createdBy: req.user._id }).sort({ createdAt: -1 });
+      res.json(resources);
+    })
+  );
+
+  app.patch(
+    "/api/resources/:id",
+    asyncRoute(authRequired),
+    requireRoles("counsellor", "admin"),
+    body("title").optional().trim().escape(),
+    body("type").optional().isIn(VALID_TYPES),
+    body("category").optional().trim().escape(),
+    body("language").optional().trim().escape(),
+    body("url").optional().trim(),
+    body("thumbnail").optional().trim(),
+    body("description").optional().trim().escape(),
+    body("durationMin").optional().isNumeric(),
+    body("tags").optional().isArray(),
+    validate,
+    asyncRoute(async (req, res) => {
+      const resource = await Resource.findById(req.params.id);
+      if (!resource) { res.status(404).json({ error: "Resource not found" }); return; }
+      if (String(resource.createdBy) !== String(req.user._id) && req.user.role !== "admin") {
+        res.status(403).json({ error: "Forbidden" }); return;
+      }
+      const allowed = ["title", "type", "category", "language", "url", "thumbnail", "description", "durationMin", "tags"];
+      for (const key of allowed) {
+        if (key in req.body) resource[key] = req.body[key];
+      }
+      await resource.save();
+      res.json(resource);
+    })
+  );
+
+  app.delete(
+    "/api/resources/:id",
+    asyncRoute(authRequired),
+    requireRoles("counsellor", "admin"),
+    asyncRoute(async (req, res) => {
+      const resource = await Resource.findById(req.params.id);
+      if (!resource) { res.status(404).json({ error: "Resource not found" }); return; }
+      if (String(resource.createdBy) !== String(req.user._id) && req.user.role !== "admin") {
+        res.status(403).json({ error: "Forbidden" }); return;
+      }
+      await resource.deleteOne();
+      res.json({ success: true });
     })
   );
 

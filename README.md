@@ -1,148 +1,207 @@
 # MindSupport
 
-MindSupport is a JavaScript-only, MongoDB-only mental wellness and counselling platform. It includes public counsellor discovery, role-based dashboards, counsellor verification, session scheduling, Google Meet support, WhatsApp-style secure chat with image/PDF attachments, wellness tracking, resource articles/videos, notifications, payments, reviews, emergency support, and admin moderation.
+**MindSupport** is a comprehensive digital mental health and counselling platform for higher education students. It provides confidential counsellor discovery, session booking, secure real-time chat, wellness tracking, peer support, resource hub, and emergency support — all within a single JavaScript-only, MongoDB-only monorepo.
 
-The project does not use TypeScript, Supabase, Gemini, or AI APIs. Lovable branding has also been removed. The browser favicon now matches the MindSupport navbar logo.
+> Live deployment: [https://mindsupport-1.onrender.com/](https://mindsupport-1.onrender.com/)
 
-Live deployment: [https://mindsupport-1.onrender.com/](https://mindsupport-1.onrender.com/)
+---
 
 ## Tech Stack
 
-| Area | Technology |
+| Layer | Technology |
 | --- | --- |
-| Frontend | HTML, CSS, JavaScript, React, React Router |
-| State | Redux Toolkit, React Query |
-| Styling | Tailwind CSS, shadcn/ui, Radix UI, Lucide icons, ReactBits-style UI |
-| Backend | Node.js, Express |
-| Database | MongoDB Atlas or local MongoDB with Mongoose |
-| Auth | JWT bearer tokens, bcrypt password hashing, OTP verification routes |
-| Real-time | Socket.io |
-| Charts | Recharts |
-| Video Sessions | Shared Google Meet link flow |
-| Resources | MongoDB articles plus backend YouTube Data API proxy |
+| **Frontend** | React 18, React Router v6, Vite 5 |
+| **State** | Redux Toolkit, TanStack Query |
+| **Styling** | Tailwind CSS 3, shadcn/ui (Radix primitives), Lucide icons, GSAP animations |
+| **Backend** | Node.js, Express 5 |
+| **Database** | MongoDB (Mongoose) — local or Atlas |
+| **Auth** | JWT (access + refresh tokens), bcryptjs, OTP verification |
+| **Real-Time** | Socket.io |
+| **Charts** | Recharts |
+| **Email** | Brevo (Sendinblue) transactional API |
+| **File Uploads** | Cloudinary (face-crop image transformations) |
+| **Video Sessions** | Google Meet link integration |
+| **Media** | YouTube Data API v3 (with curated fallback) |
+| **Mobile** | Capacitor 7 (ready for native builds) |
+| **Testing** | Playwright (Chromium, Firefox, WebKit) |
 
-## Current Features
+---
 
-- Public home page with hero, counsellor showcase, platform benefits, booking flow, session modes, stories, FAQ, and CTA.
-- Branded MindSupport favicon and metadata.
-- User and counsellor signup only. Admin accounts are created manually.
-- Counsellor signup creates a pending counsellor account with verification details.
-- Pending counsellors cannot access the counsellor dashboard until admin approval.
-- Admin dashboard for user management, counsellor approvals, session monitoring, revenue, reports, analytics, notifications, reviews, and emergency alerts.
-- User dashboard for sessions, wellness, journal, self-care, chat, payments, privacy settings, username settings, and emergency support.
-- Counsellor dashboard for appointments, availability management, patient details, session notes, chat, reviews, earnings, notifications, privacy/settings, and Google Meet sessions.
-- Counselling marketplace with professional profile cards, search/filter, one-time support package pricing, detailed profile pages, and separate session schedule page.
-- Session booking supports Google Meet, voice call, and in-person modes.
-- Users can chat only with counsellors they have booked.
-- Chat includes reply, edit, delete, emoji reactions, image/PDF attachments, pasted resource links, and notification support.
-- Deleted chat messages are removed from conversation views instead of being replaced with placeholder text.
-- Resource hub supports videos and article cards with thumbnails/fallback covers.
-- Emergency keyword handling and SOS records notify relevant roles.
-- MongoDB seed data creates useful launch data for Render and Atlas deployments.
+## Features
+
+### 🔐 Authentication & Roles
+- **3 user roles:** User (student), Counsellor (with approval workflow), Admin
+- JWT-based auth with access/refresh tokens
+- Email OTP verification via Brevo
+- Google OAuth support
+- Forgot / reset password flow
+
+### 👨‍⚕️ Counsellor Marketplace & Booking
+- Browse counsellors with search/filter by specialization, language, consultation mode, pricing
+- Professional profile cards with ratings, reviews, certificates
+- Detailed counsellor profile pages
+- **Support packages:** One-time, Short-term, Medium-term, Long-term plans
+- Session booking with Google Meet / voice call / in-person modes
+- Anonymous booking option
+- Intake forms before first session
+- Session scheduling & calendar management
+
+### 💬 Secure Real-Time Chat
+- WhatsApp-style messaging with Socket.io
+- Reply, edit, soft-delete messages
+- Emoji reactions
+- **Attachments:** Images & PDFs up to 5MB with preview
+- Read receipts
+- Chat only with booked counsellors
+- Pasted resource link previews
+- Soft-delete (no "message deleted" placeholder)
+
+### 📊 Wellness Tracking
+- **Mood logging** (1-5 scale) with daily entries
+- **Clinical assessments:** PHQ-9 (depression) & GAD-7 (anxiety) with automatic scoring, level classification, and recommendations
+- **Journaling** with optional counsellor sharing
+- **Gratitude & trigger tracking**
+- **Wellness goals** with progress tracking
+- Emergency keyword detection & SOS records
+
+### 📚 Resource Hub
+- Curated articles & videos on mental health topics
+- YouTube wellness videos via backend proxy (API key or curated fallback)
+- Article cards with thumbnails / generated fallback covers
+- Categories: motivation, stress, burnout, sleep, self-confidence, relationships, recovery, trauma
+
+### 👥 Peer Support
+- Anonymous peer posts & comments
+- Upvote / downvote system
+- Crisis keyword detection & auto-flagging
+- Report system for moderation
+
+### 🎛️ Role Dashboards
+
+#### User Dashboard
+- Sessions, wellness tracking, journal, self-care
+- Chat with counsellors, payments, privacy settings
+- Emergency support access
+
+#### Counsellor Dashboard
+- Appointments, availability management, patient profiles
+- Session notes (AES-256 encrypted)
+- Chat, reviews, earnings, notifications
+- Google Meet link configuration
+
+#### Admin Dashboard
+- User management, counsellor approval/rejection
+- Session monitoring, revenue analytics, reports
+- Reviews moderation, announcements, emergency alerts
+- Platform-wide notifications
+
+### 💳 Payments & Packages
+- Session/package billing with platform commission
+- Counsellor payout calculation
+- Invoice generation
+- Support package management (CRUD)
+
+### 🔒 Security
+- Helmet security headers
+- CORS configuration
+- Rate limiting (global, auth, OTP, sensitive endpoints)
+- JWT tokens with short-lived access + long-lived refresh
+- bcrypt password hashing
+- AES-256 encrypted session notes
+- Input sanitization & XSS protection
+- Soft-delete for messages
+
+### 🎨 UI/UX
+- **Dark/Light theme** (next-themes)
+- **Multi-language framework** (LanguageContext in place)
+- GSAP animations, ReactBits-style components
+- Responsive design with Tailwind CSS
+- shadcn/ui component library
+
+---
 
 ## Role Flow
 
 ### User
-
-Users create a normal account, log in, book counsellors, schedule sessions, chat with booked counsellors, track wellness, write journals, browse resources, manage payments, and use emergency support.
+Create a normal account → Browse counsellors → Book a session (with optional intake form) → Chat with booked counsellor → Track wellness → Journal → Access resources → Peer support
 
 ### Counsellor
+Sign up with counsellor type → Submit verification details (license, certificates, experience, etc.) → Wait for admin approval → Access counsellor dashboard → Manage availability → Accept appointments → Conduct sessions (Google Meet/voice/in-person) → Write encrypted session notes → Chat with patients → View earnings & reviews
 
-Counsellors choose the counsellor account type during signup. The form collects profile and verification information:
-
-- Full name, username, email, phone, and password
-- Counsellor type: verified professional or community mentor
-- Bio, specialization, experience, languages, location, pricing
-- Consultation modes and availability
-- Profile photo URL, certificates, LinkedIn/portfolio
-- ID details, license number, education/training, references
-- Approach and emergency training notes
-
-After signup:
-
-```text
+```
 role = counsellor
 status = pending
 verificationStatus = pending
 ```
 
-The admin must approve the application before the counsellor dashboard unlocks.
-
 ### Admin
+Manually created via CLI script → Approve/reject counsellors → Manage users → Monitor sessions → View revenue & analytics → Moderate reviews → Send announcements → Review emergency alerts
 
-Admins are created manually from backend scripts or seed environment variables. There is no public admin signup. Admins approve/reject counsellors, manage users, monitor sessions, handle revenue, moderate reviews, send announcements, and review emergency activity.
+---
 
 ## Project Structure
 
-```text
-mindSupport-main/
-  .env.example                 # Root env reference for frontend and backend
-  index.html                   # Vite HTML entry and app metadata
-  package.json                 # Scripts and dependencies
-  vite.config.js               # Vite config, React plugin, /api proxy
-  tailwind.config.js           # Tailwind design system
-  public/
-    favicon.svg                # MindSupport navbar-matching favicon
-    robots.txt
-
-  backend/
-    server.js                  # Small Node entrypoint
-    .env.example               # Backend-only env reference
-    scripts/
-      create-admin.js          # Manual admin creation
-      seed-resources.js        # Resource seed runner
-      seed-counsellors.js      # Approved counsellor seed runner
-      seed-all.js              # Full MongoDB launch-data seed
-    src/
-      app.js                   # Express app, middleware, helpers, static dist serving
-      config/env.js            # Environment config
-      database/connect.js      # MongoDB connection
-      database/seed.js         # Idempotent collection and seed data
-      models/index.js          # Mongoose schemas and models
-      realtime/socket.js       # Socket.io JWT auth and rooms
-      routes/
-        index.js               # Route registration
-        auth.routes.js
-        applications.routes.js
-        user.routes.js
-        counsellor.routes.js
-        admin.routes.js
-        marketplace.routes.js
-        communication.routes.js
-        notifications.routes.js
-        resources.routes.js
-        peer.routes.js
-        wellness.routes.js
-        analytics.routes.js
-
-  src/
-    assets/                    # Frontend image imports
-    components/                # Shared React components
-    components/chat/           # Chat attachment previews and message attachment rendering
-    components/reactbits/      # ReactBits-style UI components
-    components/ui/             # shadcn/Radix primitives
-    hooks/                     # Shared hooks
-    lib/api.js                 # API client and auth storage
-    lib/chatAttachments.js     # Chat image/PDF validation and browser file reading
-    lib/socket.js              # Socket.io client helper
-    pages/
-      AdminDashboard.jsx
-      Counselling.jsx
-      CounsellorDashboard.jsx
-      Dashboard.jsx
-      Index.jsx
-      Login.jsx
-      MyWellness.jsx
-      PeerSupport.jsx
-      ResourceHub.jsx
-      SessionSchedule.jsx
-      Signup.jsx
-      UserDashboard.jsx
-      NotFound.jsx
-    store/                     # Redux Toolkit store and auth slice
-    App.jsx                    # Route map
-    main.jsx                   # React entrypoint
 ```
+mindsupport/
+├── .env.example              # Environment variables template
+├── index.html                # Vite entry with meta tags
+├── package.json              # Scripts & dependencies
+├── vite.config.js            # Vite config (SWC, @ alias, /api proxy)
+├── tailwind.config.js        # Tailwind design system
+├── components.json           # shadcn/ui config
+├── render.yaml               # Render deployment config
+│
+├── public/                   # Static assets (favicon, robots.txt, etc.)
+│
+├── src/                      # Frontend (React)
+│   ├── main.jsx              # Entry point with Redux Provider
+│   ├── App.jsx               # Routes, QueryClient, Theme/Language providers
+│   ├── index.css / App.css   # Global styles
+│   │
+│   ├── components/           # Shared components
+│   │   ├── ui/               # shadcn/Radix primitives (40+)
+│   │   ├── reactbits/        # Custom animated components
+│   │   ├── chat/             # MessageAttachments, ComposerAttachmentPreview
+│   │   ├── Navigation.jsx, Hero.jsx, Footer.jsx
+│   │   ├── MoodTracker.jsx, EmergencySupport.jsx
+│   │   └── ...               # 15+ feature components
+│   │
+│   ├── pages/                # 20 route pages
+│   │   ├── Index.jsx         # Home page
+│   │   ├── Login.jsx, Signup.jsx
+│   │   ├── Dashboard.jsx     # Role-based redirect
+│   │   ├── UserDashboard.jsx, CounsellorDashboard.jsx, AdminDashboard.jsx
+│   │   ├── Counselling.jsx, SessionSchedule.jsx
+│   │   ├── ResourceHub.jsx, PeerSupport.jsx, MyWellness.jsx
+│   │   └── ...
+│   │
+│   ├── store/                # Redux Toolkit (auth, counsellors, notifications, etc.)
+│   ├── hooks/                # Custom hooks
+│   ├── contexts/             # ThemeContext, LanguageContext
+│   ├── lib/                  # API client, socket helper, sanitize, utils
+│   └── assets/               # Images
+│
+├── backend/                  # Backend (Express + MongoDB)
+│   ├── server.js             # Entry point
+│   ├── src/
+│   │   ├── app.js            # Express app (middleware, routes, static serving)
+│   │   ├── config/env.js     # Environment config
+│   │   ├── database/         # MongoDB connection + seed
+│   │   ├── models/index.js   # 18 Mongoose models
+│   │   ├── routes/           # 17 route modules
+│   │   ├── realtime/socket.js# Socket.io (JWT auth, rooms)
+│   │   └── services/         # Email (Brevo), Cloudinary
+│   └── scripts/              # Admin creation & seed scripts
+│
+├── tests/                    # Playwright e2e tests
+└── dist/                     # Production build output
+```
+
+### Data Models (18)
+
+User, OtpVerification, Resource, Appointment, Review, Journal, Message, Payment, Notification, PeerPost, PeerComment, PeerReport, MoodEntry, Assessment, CounsellorApplication, SupportPackage, UserPackage, IntakeForm, ConsentForm, WellnessGoal, Prescription, Assignment, CounsellorReport
+
+---
 
 ## Local Setup
 
@@ -154,14 +213,11 @@ npm install
 
 ### 2. Create `.env`
 
-Copy the root env example:
-
 ```bash
 cp .env.example .env
 ```
 
 PowerShell:
-
 ```powershell
 Copy-Item .env.example .env
 ```
@@ -176,248 +232,200 @@ MONGODB_URI=mongodb://127.0.0.1:27017/mindsupport
 MONGODB_DATABASE=mindsupport
 JWT_SECRET=replace-with-a-long-random-secret
 JWT_EXPIRES_IN=7d
-ADMIN_EMAIL=
-ADMIN_PASSWORD=
-ADMIN_NAME=MindSupport Admin
-GOOGLE_MEET_DEFAULT_LINK=
-YOUTUBE_API_KEY=
 ```
 
-For MongoDB Atlas:
-
-```env
-MONGODB_URI=mongodb+srv://username:password@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority
-MONGODB_DATABASE=mindsupport
-```
-
-Never commit real passwords, Atlas credentials, JWT secrets, or API keys.
-
-### 3. Run frontend and backend
+### 3. Run frontend + backend
 
 ```bash
 npm run dev:full
 ```
 
-Frontend:
+| Service | URL |
+| --- | --- |
+| Frontend | http://localhost:8080 |
+| Backend | http://localhost:5001 |
+| Health check | `GET http://localhost:5001/api/health` |
 
-```text
-http://localhost:8080
-```
-
-Backend:
-
-```text
-http://localhost:5001
-```
-
-Health check:
-
-```text
-GET http://localhost:5001/api/health
-```
+---
 
 ## Scripts
 
 | Script | Purpose |
 | --- | --- |
 | `npm run dev` | Start Vite frontend only |
-| `npm run dev:api` | Start Express backend with Node watch mode |
-| `npm run dev:full` | Run frontend and backend together |
-| `npm run build` | Build production frontend into `dist/` |
-| `npm run server` | Start Express backend |
-| `npm run start` | Start Express backend |
-| `npm run preview` | Preview production frontend |
+| `npm run dev:api` | Start Express backend (watch mode) |
+| `npm run dev:full` | Run frontend + backend concurrently |
+| `npm run build` | Build production frontend |
+| `npm run server` / `npm run start` | Start Express backend |
+| `npm run preview` | Preview production build |
 | `npm run lint` | Run ESLint |
-| `npm run create:admin` | Create or update an admin account |
-| `npm run seed:resources` | Seed resources |
+| `npm run create:admin` | Create/update admin account |
+| `npm run seed:resources` | Seed resources only |
 | `npm run seed:counsellors` | Seed approved counsellors |
-| `npm run seed:all` | Create collections and seed launch data |
+| `npm run seed:all` | Seed full launch data |
+
+---
 
 ## Admin Creation
 
-Admin accounts are manual only.
-
 ```bash
-npm run create:admin -- owner@example.com strong-password "Owner Name"
+npm run create:admin -- admin@example.com your-password "Admin Name"
 ```
 
 Or with environment variables:
 
 ```bash
-ADMIN_EMAIL=owner@example.com ADMIN_PASSWORD=strong-password ADMIN_NAME="Owner Name" npm run create:admin
+ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=your-password ADMIN_NAME="Admin Name" npm run create:admin
 ```
 
-PowerShell:
-
-```powershell
-$env:ADMIN_EMAIL="owner@example.com"; $env:ADMIN_PASSWORD="strong-password"; $env:ADMIN_NAME="Owner Name"; npm run create:admin
-```
+---
 
 ## Seed Data
 
-The seed creates a full launch database in MongoDB:
-
-- users
-- counsellor applications
-- approved counsellors
-- appointments
-- resources with thumbnails
-- journals
-- mood entries
-- assessments
-- messages
-- payments
-- notifications
-- reviews
-- peer posts/comments/reports
-- OTP records
-
-Run:
+Creates full launch data: users, counsellors, appointments, resources, journals, mood entries, assessments, messages, payments, notifications, reviews, peer posts/comments.
 
 ```bash
 npm run seed:all
 ```
 
-To seed an admin at the same time, set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_NAME` before running `seed:all`.
+---
 
 ## Frontend Routes
 
-| Route | Access |
-| --- | --- |
-| `/` | Public home |
-| `/book` | Public counsellor marketplace alias |
-| `/login` | Public login |
-| `/signup` | Public user/counsellor signup |
-| `/resources` | Public resource hub |
-| `/counselling` | Public counsellor marketplace |
-| `/counselling/:counsellorId` | Public profile view, login needed for protected booking data |
-| `/session-schedule` | User only |
-| `/dashboard` | Protected role redirect |
-| `/user` | User only |
-| `/counsellor` | Approved counsellor only |
-| `/admin` | Admin only |
-| `/wellness` | User and admin |
-| `/peer` | User and admin |
-| `*` | Not found |
+| Route | Access | Page |
+| --- | --- | --- |
+| `/` | Public | Home |
+| `/book` | Public | Counselling marketplace |
+| `/counselling` | Public | Counselling marketplace |
+| `/counselling/:id` | Public | Counsellor profile |
+| `/resources` | Public | Resource Hub |
+| `/about` | Public | About |
+| `/login` | Public | Login |
+| `/signup` | Public | Signup |
+| `/forgot-password` | Public | Forgot Password |
+| `/reset-password` | Public | Reset Password |
+| `/dashboard` | Protected | Role-based redirect |
+| `/user` | User | User Dashboard |
+| `/counsellor` | Counsellor (approved) | Counsellor Dashboard |
+| `/admin` | Admin | Admin Dashboard |
+| `/session-schedule` | User | Session Schedule |
+| `/wellness` | User/Admin | My Wellness |
+| `/peer` | User/Admin | Peer Support |
+| `/intake/:packageId` | User | Intake Form |
+
+---
 
 ## API Highlights
 
+### Auth
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | `POST` | `/api/auth/register` | Register user or counsellor |
-| `POST` | `/api/auth/login` | Login with email or username |
-| `GET` | `/api/auth/me` | Current authenticated user |
+| `POST` | `/api/auth/login` | Login (email or username) |
+| `GET` | `/api/auth/me` | Current user |
 | `POST` | `/api/auth/otp/request` | Request OTP |
 | `POST` | `/api/auth/otp/verify` | Verify OTP |
-| `GET` | `/api/user/dashboard` | User dashboard data |
-| `GET` | `/api/counsellor/dashboard` | Counsellor dashboard data |
-| `GET` | `/api/admin/dashboard` | Admin dashboard data |
-| `GET` | `/api/counsellors` | Browse counsellors |
-| `GET` | `/api/counsellors/:id` | View counsellor profile |
-| `POST` | `/api/appointments` | Book session package/date/time |
+| `POST` | `/api/auth/forgot-password` | Forgot password |
+| `POST` | `/api/auth/reset-password` | Reset password |
+
+### Marketplace & Appointments
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/counsellors` | Browse counsellors (filter/search) |
+| `GET` | `/api/counsellors/:id` | Counsellor profile |
+| `GET` | `/api/packages` | Support packages |
+| `POST` | `/api/appointments` | Book session |
 | `PUT` | `/api/appointments/:id` | Update appointment status |
-| `POST` | `/api/meet/create` | Resolve/open shared Google Meet link |
-| `GET` | `/api/messages` | List authenticated chat messages |
-| `POST` | `/api/messages` | Send text, image, PDF, or linked-resource chat message |
-| `PATCH` | `/api/messages/:id/read` | Mark a message as read |
+| `POST` | `/api/intake` | Submit intake form |
+
+### Communication
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/messages` | List messages |
+| `POST` | `/api/messages` | Send message (text/image/PDF) |
 | `PATCH` | `/api/messages/:id` | Edit message |
-| `DELETE` | `/api/messages/:id` | Soft-delete and hide message |
+| `DELETE` | `/api/messages/:id` | Soft-delete message |
 | `POST` | `/api/messages/:id/reactions` | React to message |
-| `GET` | `/api/resources` | List platform resources |
-| `GET` | `/api/resources/youtube` | Search YouTube videos through backend proxy |
+| `PATCH` | `/api/messages/:id/read` | Mark as read |
+
+### Wellness
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
 | `POST` | `/api/wellness/mood` | Save mood entry |
-| `POST` | `/api/wellness/assessment` | Save assessment |
-| `POST` | `/api/wellness/emergency` | Trigger emergency record |
+| `GET` | `/api/wellness/mood` | Get mood history |
+| `POST` | `/api/wellness/assessment` | Save PHQ-9/GAD-7 assessment |
+| `GET` | `/api/wellness/assessments` | Get assessment history |
+| `POST` | `/api/wellness/emergency` | Trigger SOS record |
+| `GET` | `/api/goals` | List wellness goals |
+| `POST` | `/api/goals` | Create goal |
+| `PATCH` | `/api/goals/:id/progress` | Update goal progress |
 
-## Resource Hub
+### Resources
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/resources` | List resources |
+| `GET` | `/api/resources/youtube` | Search YouTube videos |
 
-Resources include:
+### Peer Support
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/peer/posts` | List peer posts |
+| `POST` | `/api/peer/posts` | Create post |
+| `POST` | `/api/peer/posts/:id/vote` | Upvote/downvote |
+| `POST` | `/api/peer/posts/:id/report` | Report post |
 
-- YouTube wellness videos via backend proxy
-- Motivation articles
-- Stress and burnout guides
-- Sleep hygiene resources
-- Self-confidence articles
-- Relationship, loneliness, recovery, and trauma support articles
+### Admin
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/admin/dashboard` | Admin stats |
+| `POST` | `/api/admin/counsellors/:id/verify` | Approve/reject counsellor |
+| `GET` | `/api/admin/revenue` | Revenue analytics |
+| `POST` | `/api/admin/notifications` | Send announcement |
 
-Article cards render thumbnails when available and use generated fallback covers when not. Seeded resources include thumbnail data.
+---
 
-Set the backend-only `YOUTUBE_API_KEY` to enable live YouTube Data API results. If missing or failing, the backend returns curated fallback videos.
+## Environment Variables
 
-## Secure Chat Attachments
+See `.env.example` for full reference. Key variables:
 
-Users and counsellors can send text-only, attachment-only, or mixed chat messages. Supported file attachments are images and PDFs up to 5 MB. Image attachments render as previews in the chat bubble, PDF attachments render as downloadable/openable file chips, and pasted image/PDF URLs are recognized when possible.
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | Backend port (default: 8089) |
+| `MONGODB_URI` | MongoDB connection string |
+| `JWT_SECRET` | JWT signing secret |
+| `VITE_API_BASE_URL` | Backend URL for frontend (empty = same-origin in production) |
+| `GOOGLE_MEET_DEFAULT_LINK` | Shared Google Meet room |
+| `YOUTUBE_API_KEY` | YouTube Data API key |
+| `BREVO_API_KEY` | Brevo transactional email API key |
+| `CLOUDINARY_URL` | Cloudinary image upload config |
+| `NOTES_ENCRYPTION_KEY` | AES-256 key for session notes |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | Auto-seeded admin account |
 
-Deleted messages are filtered out of dashboard and message APIs, so the conversation does not display a "message deleted" placeholder.
+---
 
-## Google Meet
+## Deployment (Render)
 
-Use a reusable Google Meet room for automatic user/counsellor connection:
-
-```env
-GOOGLE_MEET_DEFAULT_LINK=https://meet.google.com/abc-defg-hij
-```
-
-Do not save `https://meet.google.com/new` as the shared link. It creates a different room for each person. Counsellors can also save a reusable Meet link in dashboard settings or on a session.
-
-## Render Deployment
-
-This project can deploy as one Render Web Service because Express serves the built React `dist/` folder.
-
-Recommended Render settings:
+One Web Service deployment (Express serves built React):
 
 | Setting | Value |
 | --- | --- |
-| Service type | Web Service |
-| Runtime | Node |
 | Build command | `npm install && npm run build` |
 | Start command | `npm start` |
 | Health check path | `/api/health` |
 
-Render environment variables:
+Set `VITE_API_BASE_URL` empty for same-origin, or point to your backend URL for separate deployments.
 
-```env
-NODE_ENV=production
-PORT=10000
-CLIENT_ORIGIN=https://your-render-service.onrender.com
-VITE_API_BASE_URL=
-MONGODB_URI=mongodb+srv://username:password@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority
-MONGODB_DATABASE=mindsupport
-JWT_SECRET=use-a-long-random-production-secret
-JWT_EXPIRES_IN=7d
-ADMIN_EMAIL=your-admin-email@example.com
-ADMIN_PASSWORD=your-strong-admin-password
-ADMIN_NAME=MindSupport Admin
-GOOGLE_MEET_DEFAULT_LINK=https://meet.google.com/abc-defg-hij
-YOUTUBE_API_KEY=your-youtube-data-api-key
-```
-
-For a same-service Render deploy, leave `VITE_API_BASE_URL` empty so the React app calls the same origin with `/api/...`.
-
-If frontend and backend are deployed separately, set:
-
-```env
-CLIENT_ORIGIN=https://your-frontend-domain.com
-VITE_API_BASE_URL=https://your-backend-domain.com
-```
-
-After deployment, seed Atlas if needed:
-
-```bash
-npm run seed:all
-```
+---
 
 ## Quality Checks
-
-Run before pushing or deploying:
 
 ```bash
 npm run lint
 npm run build
 ```
 
-Current lint output may include existing Fast Refresh warnings from shared UI files and one `ResourceHub` hook dependency warning. There are no lint errors in the current build.
+---
 
 ## Safety Notice
 
-MindSupport provides emotional support, counselling workflows, wellness tracking, and educational mental health resources. It does not replace medical, psychiatric, or emergency care. For immediate danger, users should contact local emergency services or a crisis helpline.
+MindSupport provides emotional support, counselling workflows, wellness tracking, and educational mental health resources. It does **not** replace medical, psychiatric, or emergency care. For immediate danger, users should contact local emergency services or a crisis helpline.

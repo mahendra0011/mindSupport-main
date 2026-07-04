@@ -24,21 +24,12 @@ const ProtectedRoute = ({ children, roles }) => {
         </div>
       </div>);
     }
-    if (roles && !roles.includes(user.role)) {
-        return (<div className="min-h-screen bg-background flex items-center justify-center px-4">
-        <div className="glass-card p-6 max-w-md text-center">
-          <Shield className="h-10 w-10 text-primary mx-auto mb-3"/>
-          <h1 className="text-xl font-semibold">Wrong dashboard for this account</h1>
-          <p className="text-sm text-foreground/70 mt-2">
-            You are signed in as {user.role}. Redirect to your authorized dashboard.
-          </p>
-          <Navigate to="/dashboard" replace/>
-        </div>
-      </div>);
-    }
-    if (roles?.includes("counsellor") && user.role === "counsellor" && !approvedCounsellorStatuses.includes(user.status)) {
-        return <Navigate to="/dashboard" replace/>;
-    }
+if (roles && !roles.includes(user.role)) {
+     return <Navigate to="/dashboard" replace state={{ error: "wrong_role" }} />;
+   }
+   if (roles?.includes("counsellor") && user.role === "counsellor" && !approvedCounsellorStatuses.includes(user.status)) {
+     return <Navigate to="/dashboard" replace/>;
+   }
     return <>{children}</>;
 };
 export default ProtectedRoute;

@@ -11,9 +11,15 @@ const DEMO_ADMIN_NAME = "Demo Admin";
 const DEMO_USER_EMAIL = "user@demo.mindsupport.com";
 const DEMO_USER_PASSWORD = "User@123";
 const DEMO_USER_NAME = "Demo User";
-// Demo counsellor (uses a seeded approved counsellor email from seed.js)
-const DEMO_COUNSELLOR_EMAIL = "aisha.mehra@mindsupport.seed";
-const DEMO_COUNSELLOR_PASSWORD = "Counsellor@123";
+
+const DEMO_COUNSELLORS = [
+  { email: "aisha.mehra@mindsupport.seed", password: "Counsellor@123", name: "Dr. Aisha Mehra" },
+  { email: "rahul.verma@mindsupport.seed", password: "Counsellor@123", name: "Rahul Verma" },
+  { email: "neha.iyer@mindsupport.seed", password: "Counsellor@123", name: "Dr. Neha Iyer" },
+  { email: "priya.nair@mindsupport.seed", password: "Counsellor@123", name: "Dr. Priya Nair" },
+  { email: "arjun.sen@mindsupport.seed", password: "Counsellor@123", name: "Dr. Arjun Sen" },
+  { email: "meera.shah@mindsupport.seed", password: "Counsellor@123", name: "Meera Shah" },
+];
 
 async function main() {
   process.env.ADMIN_EMAIL = DEMO_ADMIN_EMAIL;
@@ -43,30 +49,50 @@ async function main() {
     { upsert: true }
   );
 
-  // Set a known password for the demo counsellor
-  const counsellorHash = await bcrypt.hash(DEMO_COUNSELLOR_PASSWORD, 12);
-  await User.updateOne(
-    { email: DEMO_COUNSELLOR_EMAIL },
-    { $set: { passwordHash: counsellorHash } }
+  const counsellorHashes = await Promise.all(
+    DEMO_COUNSELLORS.map(async (cc) => ({
+      email: cc.email,
+      password: cc.password,
+      hash: await bcrypt.hash(cc.password, 12),
+    }))
   );
+
+  for (const cc of counsellorHashes) {
+    await User.updateOne(
+      { email: cc.email },
+      {
+        $set: {
+          passwordHash: cc.hash,
+          role: "counsellor",
+          status: "approved",
+          verificationStatus: "approved",
+          otpVerified: true,
+          otpVerifiedAt: new Date(),
+        },
+      }
+    );
+  }
 
   const userCount = await User.countDocuments();
   const totalCollections = Object.entries(summary.collections).sort(([a], [b]) => a.localeCompare(b));
 
   console.log("");
-  console.log("=".repeat(54));
+  console.log("=".repeat(58));
   console.log("  MindSupport Demo Data Seeded Successfully!");
-  console.log("=".repeat(54));
+  console.log("=".repeat(58));
   console.log(`  Database : ${MONGODB_DATABASE}`);
   console.log(`  Admin    : ${DEMO_ADMIN_EMAIL} / ${DEMO_ADMIN_PASSWORD}`);
   console.log(`  User     : ${DEMO_USER_EMAIL} / ${DEMO_USER_PASSWORD}`);
-  console.log(`  Counsellor : ${DEMO_COUNSELLOR_EMAIL} / ${DEMO_COUNSELLOR_PASSWORD}`);
+  console.log(`  Counsellors:`);
+  for (const cc of DEMO_COUNSELLORS) {
+    console.log(`    - ${cc.email} / ${cc.password}`);
+  }
   console.log(`  Users    : ${userCount} total (admin, users, counsellors)`);
   console.log("  Collections:");
   for (const [name, count] of totalCollections) {
     console.log(`    - ${name}: ${count}`);
   }
-  console.log("=".repeat(54));
+  console.log("=".repeat(58));
 
   await mongoose.disconnect();
 }

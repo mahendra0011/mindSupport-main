@@ -66,7 +66,7 @@ export function registerPeerRoutes(app, context) {
   } = context;
 
 function peerOwnerIds(req) {
-  return [req.user?._id, req.body?.author_uid, req.query?.author_uid]
+  return [req.user?._id]
     .map((item) => String(item || "").trim())
     .filter(Boolean);
 }

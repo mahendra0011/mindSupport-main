@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Phone, AlertTriangle, Heart, Shield, Clock, Users } from 'lucide-react';
-import { apiFetch } from '@/lib/api';
+import { api } from '@/lib/api';
 const EMERGENCY_CONTACTS = [
     {
         name: "National Suicide Prevention Lifeline",
@@ -88,13 +88,10 @@ const EmergencySupport = ({ onCrisisDetected }) => {
         setCrisisMode(true);
         onCrisisDetected?.();
         try {
-            await apiFetch("/api/wellness/emergency", {
-                method: "POST",
-                body: JSON.stringify({
-                    type: "crisis",
-                    source: "public-emergency-widget",
-                    message: "Emergency widget crisis alert requested",
-                }),
+            await api.post("/api/wellness/emergency", {
+                type: "crisis",
+                source: "public-emergency-widget",
+                message: "Emergency widget crisis alert requested",
             });
         } catch {
             // Guests still receive immediate crisis contacts on this screen.

@@ -1,3 +1,14 @@
+import { body, validationResult } from "express-validator";
+
+const validate = (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ error: errors.array().map((e) => e.msg).join(". ") });
+    return;
+  }
+  next();
+};
+
 export function registerAdminRoutes(app, context) {
   const {
     Appointment,
@@ -15,6 +26,8 @@ export function registerAdminRoutes(app, context) {
     Resource,
     Review,
     User,
+    UserPackage,
+    SupportPackage,
     MONGODB_URI,
     activeStatuses,
     approvedCounsellorStatuses,
@@ -56,6 +69,8 @@ export function registerAdminRoutes(app, context) {
 
 app.post(
   "/api/admin/notifications",
+  body("message").trim().isLength({ min: 1 }).withMessage("Announcement message is required").escape(),
+  validate,
   asyncRoute(authRequired),
   requireRoles("admin"),
   asyncRoute(async (req, res) => {
@@ -131,8 +146,8 @@ app.get(
     const usersByRole = toMap(roleAgg);
     const revenue = paymentAgg[0] || {};
     const totalRevenue = revenue.amount || 186400;
-    const platformRevenue = revenue.platformFee || Math.round(totalRevenue * 0.2);
-    const counsellorPayouts = revenue.counsellorPayout || Math.round(totalRevenue * 0.8);
+    const platformRevenue = revenue.platformFee || Math.round(totalRevenue * 0.02);
+    const counsellorPayouts = revenue.counsellorPayout || Math.round(totalRevenue * 0.98);
     res.json({
       stats: {
         usersByRole,
@@ -187,24 +202,26 @@ app.get(
         platformRevenue,
         counsellorPayouts,
         planRevenue: totalRevenue,
-        platformCommissionRate: 20,
+        platformCommissionRate: 2,
         refundRequests: 3,
       },
       notifications: adminNotifications.map(normalizeNotification),
       emergency: emergencyNotifications.length
         ? emergencyNotifications.map((notification) => {
             const normalized = normalizeNotification(notification);
+            const meta = normalized.metadata || {};
             return {
-              id: normalized.metadata?.emergencyId || normalized.id,
-              user: normalized.metadata?.userEmail || normalized.title || "Emergency alert",
+              id: meta.emergencyId || normalized.id,
+              source: meta.source || "wellness",
+              userName: meta.userName || normalized.title || "Unknown",
+              userEmail: meta.userEmail || "",
+              contact: meta.contact || "",
               status: normalized.read ? "reviewed" : "open",
               time: normalized.time,
               message: normalized.message,
             };
           })
-        : [
-            { id: "CR-8842", user: "Peer support report", status: "open", time: "Yesterday", message: "No SOS alerts recorded yet." },
-          ],
+        : [],
       reviews: reviews.map((review) => normalizeReview(review, req.user)),
       activityLogs: [
         "Admin login verified with JWT",
@@ -236,17 +253,17 @@ app.get(
 
 app.post(
   "/api/admin/users",
+  body("email").isEmail().withMessage("Valid email is required").normalizeEmail(),
+  body("name").trim().isLength({ min: 1 }).withMessage("Name is required").escape(),
+  body("password").isLength({ min: 8 }).withMessage("Password must be at least 8 characters"),
+  validate,
   asyncRoute(authRequired),
   requireRoles("admin"),
   asyncRoute(async (req, res) => {
-    const { name, email, password = "password123", specialization } = req.body || {};
+    const { name, email, password, specialization } = req.body || {};
     const role = normalizeRole(req.body?.role);
     if (!["user", "counsellor"].includes(role)) {
       res.status(400).json({ error: "Admin accounts must be created manually outside public/admin forms" });
-      return;
-    }
-    if (!name || !email) {
-      res.status(400).json({ error: "Name and email are required" });
       return;
     }
     const status = req.body?.status || (role === "counsellor" ? "approved" : "active");
@@ -451,6 +468,185 @@ app.patch(
       await review.counsellor.save();
     }
     res.json(normalizeReview(review, req.user));
+  })
+);
+
+app.get(
+  "/api/admin/packages",
+  asyncRoute(authRequired),
+  requireRoles("admin"),
+  asyncRoute(async (_req, res) => {
+    const packages = await SupportPackage.find().sort({ createdAt: -1 });
+    res.json(packages);
+  })
+);
+
+app.post(
+  "/api/admin/packages",
+  body("id").trim().isLength({ min: 1 }).withMessage("Package ID is required").escape(),
+  body("name").trim().isLength({ min: 1 }).withMessage("Package name is required").escape(),
+  body("summary").optional().trim().escape(),
+  body("duration").optional().trim().escape(),
+  body("cadence").optional().trim().escape(),
+  validate,
+  asyncRoute(authRequired),
+  requireRoles("admin"),
+  asyncRoute(async (req, res) => {
+    const { id, name, summary, duration, cadence, bestFor, defaultPrice, multiplier, sessionCount, isActive, theme } = req.body || {};
+    if (!id || !name) {
+      res.status(400).json({ error: "Package ID and name are required" });
+      return;
+    }
+    const existing = await SupportPackage.findOne({ id });
+    if (existing) {
+      res.status(409).json({ error: "Package with this ID already exists" });
+      return;
+    }
+    const pkg = await SupportPackage.create({
+      id,
+      name,
+      summary: summary || "",
+      duration: duration || "",
+      cadence: cadence || "",
+      bestFor: Array.isArray(bestFor) ? bestFor : [],
+      defaultPrice: Number(defaultPrice) || 0,
+      multiplier: Number(multiplier) || 1,
+      sessionCount: Number(sessionCount) || 1,
+      isActive: isActive !== false,
+      theme: theme || "default",
+    });
+    res.status(201).json(pkg);
+  })
+);
+
+app.patch(
+  "/api/admin/packages/:id",
+  asyncRoute(authRequired),
+  requireRoles("admin"),
+  asyncRoute(async (req, res) => {
+    const pkg = await SupportPackage.findOne({ id: req.params.id });
+    if (!pkg) {
+      res.status(404).json({ error: "Package not found" });
+      return;
+    }
+    const updates = req.body || {};
+    if ("name" in updates) pkg.name = updates.name;
+    if ("summary" in updates) pkg.summary = updates.summary || "";
+    if ("duration" in updates) pkg.duration = updates.duration || "";
+    if ("cadence" in updates) pkg.cadence = updates.cadence || "";
+    if ("bestFor" in updates) pkg.bestFor = Array.isArray(updates.bestFor) ? updates.bestFor : pkg.bestFor;
+    if ("defaultPrice" in updates) pkg.defaultPrice = Number(updates.defaultPrice) || 0;
+    if ("multiplier" in updates) pkg.multiplier = Number(updates.multiplier) || 1;
+    if ("sessionCount" in updates) pkg.sessionCount = Number(updates.sessionCount) || 1;
+    if ("isActive" in updates) pkg.isActive = updates.isActive;
+    if ("theme" in updates) pkg.theme = updates.theme || "default";
+    await pkg.save();
+    res.json(pkg);
+  })
+);
+
+app.get(
+  "/api/admin/packages/stats",
+  asyncRoute(authRequired),
+  requireRoles("admin"),
+  asyncRoute(async (req, res) => {
+    const packages = await UserPackage.find().populate("user counsellor", "name email");
+    const total = packages.length;
+    const active = packages.filter(p => p.status === "active").length;
+    const completed = packages.filter(p => p.status === "completed").length;
+    const expired = packages.filter(p => p.status === "expired").length;
+    const cancelled = packages.filter(p => p.status === "cancelled").length;
+    const totalRevenue = packages.reduce((sum, p) => sum + (p.price || 0), 0);
+    res.json({ total, active, completed, expired, cancelled, totalRevenue, packages: packages.slice(0, 20) });
+  })
+);
+
+app.get(
+  "/api/admin/analytics/sessions",
+  asyncRoute(authRequired),
+  requireRoles("admin"),
+  asyncRoute(async (req, res) => {
+    const total = await Appointment.countDocuments();
+    const completed = await Appointment.countDocuments({ status: "completed" });
+    const cancelled = await Appointment.countDocuments({ status: "cancelled" });
+    const noShow = await Appointment.countDocuments({ status: "no-show" });
+    const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
+    const churnRate = total > 0 ? Math.round(((cancelled + noShow) / total) * 100) : 0;
+
+    const packageAgg = await UserPackage.aggregate([
+      { $group: { _id: "$planId", count: { $sum: 1 }, totalRevenue: { $sum: "$price" }, usedSessions: { $sum: "$sessionsUsed" }, totalSessions: { $sum: "$sessionsTotal" } } },
+    ]);
+    const packageRevenue = packageAgg.map(p => ({
+      plan: p._id,
+      count: p.count,
+      revenue: p.totalRevenue,
+      usageRate: p.totalSessions > 0 ? Math.round((p.usedSessions / p.totalSessions) * 100) : 0,
+    }));
+
+    const monthlyAgg = await Appointment.aggregate([
+      { $group: { _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } }, count: { $sum: 1 } } },
+      { $sort: { _id: 1 } },
+      { $limit: 12 },
+    ]);
+
+    res.json({ total, completed, cancelled, noShow, completionRate, churnRate, packageRevenue, monthlyTrend: monthlyAgg });
+  })
+);
+
+app.get(
+   "/api/admin/therapist-verification",
+   asyncRoute(authRequired),
+   requireRoles("admin"),
+   asyncRoute(async (req, res) => {
+     const counsellors = await User.find({ role: "counsellor" }).sort({ createdAt: -1 });
+     res.json(counsellors.map(c => ({
+       id: String(c._id),
+       name: c.name,
+       email: c.email,
+       clinicName: c.clinicName || "",
+       clinicAddress: c.clinicAddress || "",
+       licenseNumber: c.licenseNumber || "",
+       idVerification: c.idVerification || "",
+       verificationStatus: c.verificationStatus || "none",
+       verificationBadge: c.verificationBadge || "",
+       counsellorType: c.counsellorType || "",
+       experience: c.experience || "",
+       specialization: c.specialization || "",
+       education: c.education || "",
+       certificateLinks: c.certificateLinks || [],
+       status: c.status,
+     })));
+   })
+);
+
+app.patch(
+  "/api/admin/therapist-verification/:id",
+  asyncRoute(authRequired),
+  requireRoles("admin"),
+  asyncRoute(async (req, res) => {
+    const counsellor = await User.findById(req.params.id);
+    if (!counsellor) { res.status(404).json({ error: "Counsellor not found" }); return; }
+    if (req.body.verificationStatus) counsellor.verificationStatus = req.body.verificationStatus;
+    if (req.body.verificationBadge !== undefined) counsellor.verificationBadge = req.body.verificationBadge;
+    if (req.body.clinicName !== undefined) counsellor.clinicName = req.body.clinicName;
+    if (req.body.clinicAddress !== undefined) counsellor.clinicAddress = req.body.clinicAddress;
+    if (req.body.status) counsellor.status = req.body.status;
+    await counsellor.save();
+    res.json({ success: true });
+  })
+);
+
+app.delete(
+  "/api/admin/packages/:id",
+  asyncRoute(authRequired),
+  requireRoles("admin"),
+  asyncRoute(async (req, res) => {
+    const result = await SupportPackage.deleteOne({ id: req.params.id });
+    if (result.deletedCount === 0) {
+      res.status(404).json({ error: "Package not found" });
+      return;
+    }
+    res.json({ success: true, deletedId: req.params.id });
   })
 );
 }

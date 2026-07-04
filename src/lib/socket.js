@@ -5,16 +5,15 @@ let socket;
 
 function socketBaseUrl() {
   if (API_BASE) return API_BASE;
-  if (typeof window !== "undefined" && window.location.port === "8080") return "http://localhost:5001";
   return typeof window !== "undefined" ? window.location.origin : "http://localhost:5001";
 }
 
 export function getRealtimeSocket() {
   const token = getStoredToken();
-  if (!token) return null;
   if (socket?.connected) return socket;
   socket = io(socketBaseUrl(), {
-    auth: { token },
+    ...(token ? { auth: { token } } : {}),
+    withCredentials: true,
     transports: ["websocket", "polling"],
   });
   return socket;

@@ -9,43 +9,42 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/components/ui/use-toast";
-import { AlertTriangle, Check, Flag, MessageCircle, Pencil, Plus, ThumbsDown, ThumbsUp, Trash2, User, X } from "lucide-react";
+import { Check, MessageCircle, Pencil, Plus, Send, ThumbsDown, ThumbsUp, Trash2, User, Users, X, ArrowLeft, Phone } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { apiFetch } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useAppSelector } from "@/store/hooks";
+import { sanitizeInput } from "@/lib/sanitize";
 const CATEGORIES = ["General Wellness", "Exam Stress", "Sleep Issues", "Burnout", "Coping Strategies"];
 const emergencyKeywords = ["suicide", "self-harm", "panic attack", "abuse"];
 const hasEmergencyLanguage = (text) => emergencyKeywords.some((keyword) => String(text || "").toLowerCase().includes(keyword));
-async function api(path, init) {
-    return apiFetch(path, init);
-}
 async function listPosts(category) {
     const q = category && category !== "All" ? `?category=${encodeURIComponent(category)}` : "";
-    return api(`/api/peer/posts${q}`);
+    const { data } = await api.get(`/api/peer/posts${q}`);
+    return data;
 }
 async function createPost(params) {
-    return api(`/api/peer/posts`, { method: "POST", body: JSON.stringify(params) });
+    const { data } = await api.post(`/api/peer/posts`, params);
+    return data;
 }
 async function updatePost(id, params) {
-    return api(`/api/peer/posts/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(params) });
+    const { data } = await api.patch(`/api/peer/posts/${encodeURIComponent(id)}`, params);
+    return data;
 }
 async function deletePost(id, params) {
-    return api(`/api/peer/posts/${encodeURIComponent(id)}`, { method: "DELETE", body: JSON.stringify(params) });
+    const { data } = await api.delete(`/api/peer/posts/${encodeURIComponent(id)}`, { data: params });
+    return data;
 }
 async function votePost(id, direction) {
-    return api(`/api/peer/posts/${encodeURIComponent(id)}/vote`, {
-        method: "POST",
-        body: JSON.stringify({ direction }),
-    });
+    const { data } = await api.post(`/api/peer/posts/${encodeURIComponent(id)}/vote`, { direction });
+    return data;
 }
 async function listComments(postId) {
-    return api(`/api/peer/comments?postId=${encodeURIComponent(postId)}`);
+    const { data } = await api.get(`/api/peer/comments?postId=${encodeURIComponent(postId)}`);
+    return data;
 }
 async function createComment(params) {
-    return api(`/api/peer/comments`, { method: "POST", body: JSON.stringify(params) });
-}
-async function reportContent(params) {
-    return api(`/api/peer/reports`, { method: "POST", body: JSON.stringify(params) });
+    const { data } = await api.post(`/api/peer/comments`, params);
+    return data;
 }
 function getOrCreateAnonUID() {
     const key = "peer_anon_uid";
@@ -67,6 +66,18 @@ function aliasFromUID(uid) {
     const num = (seed % 9000) + 1000;
     return `${color} ${animal} #${num}`;
 }
+function aliasGradient(alias) {
+    const grads = [
+        "from-blue-500/20 to-violet-500/20 border-blue-500/25",
+        "from-emerald-500/20 to-teal-500/20 border-emerald-500/25",
+        "from-amber-500/20 to-rose-500/20 border-amber-500/25",
+        "from-pink-500/20 to-purple-500/20 border-pink-500/25",
+        "from-cyan-500/20 to-indigo-500/20 border-cyan-500/25",
+    ];
+    let seed = 0;
+    for (let i = 0; i < alias.length; i++) seed = (seed * 13 + alias.charCodeAt(i)) % 1000;
+    return grads[seed % grads.length];
+}
 const PeerSupport = () => {
     const { toast } = useToast();
     const navigate = useNavigate();
@@ -74,20 +85,22 @@ const PeerSupport = () => {
     const [activeCategory, setActiveCategory] = useState("All");
     const [posts, setPosts] = useState([]);
     const [loading, setLoading] = useState(false);
-    // Author identity (anonymous)
     const uid = useMemo(() => getOrCreateAnonUID(), []);
     const alias = useMemo(() => aliasFromUID(uid), [uid]);
-    // New post state
     const [postContent, setPostContent] = useState("");
     const postContentRef = useRef(null);
     const [editingPostId, setEditingPostId] = useState("");
     const [editingPostContent, setEditingPostContent] = useState("");
-    // Comments state per selected post
     const [selectedPost, setSelectedPost] = useState(null);
     const [comments, setComments] = useState([]);
     const [commentContent, setCommentContent] = useState("");
     const ownerId = user?.id || uid;
-    // Polling for realtime-like updates
+    const aliasGrad = useMemo(() => aliasGradient(alias), [alias]);
+
+    // Emergency contact state
+    const [emergencyContact, setEmergencyContact] = useState("");
+    const [emergencySubmitted, setEmergencySubmitted] = useState(false);
+
     useEffect(() => {
         let cancelled = false;
         async function load() {
@@ -95,7 +108,6 @@ const PeerSupport = () => {
                 const list = await listPosts(activeCategory === "All" ? undefined : activeCategory);
                 if (!cancelled) {
                     setPosts(list);
-                    // If a post is open, refresh its comments too
                     if (selectedPost) {
                         const fresh = list.find((p) => p.id === selectedPost.id);
                         if (!fresh) {
@@ -111,11 +123,9 @@ const PeerSupport = () => {
                 }
             }
             catch (e) {
-                // ignore polling errors
                 console.error(e);
             }
         }
-        // initial and interval polling
         void load();
         const iv = setInterval(load, 2000);
         return () => {
@@ -123,6 +133,7 @@ const PeerSupport = () => {
             clearInterval(iv);
         };
     }, [activeCategory, selectedPost]);
+
     async function reloadPosts() {
         setLoading(true);
         try {
@@ -144,8 +155,10 @@ const PeerSupport = () => {
         }
         setLoading(true);
         try {
-            await createPost({ author_uid: uid, alias, category: (activeCategory === "All" ? "General Wellness" : activeCategory), content });
+            await createPost({ author_uid: uid, alias, category: (activeCategory === "All" ? "General Wellness" : activeCategory), content: sanitizeInput(content) });
             setPostContent("");
+            setEmergencyContact("");
+            setEmergencySubmitted(false);
             postContentRef.current?.focus();
             await reloadPosts();
             toast({ title: "Posted successfully" });
@@ -181,7 +194,7 @@ const PeerSupport = () => {
             await updatePost(post.id, {
                 author_uid: uid,
                 category: post.category || (activeCategory === "All" ? "General Wellness" : activeCategory),
-                content,
+                content: sanitizeInput(content),
             });
             cancelEditPost();
             if (selectedPost?.id === post.id) {
@@ -237,7 +250,7 @@ const PeerSupport = () => {
             return;
         setLoading(true);
         try {
-            await createComment({ post_id: selectedPost.id, author_uid: uid, alias, content });
+            await createComment({ post_id: selectedPost.id, author_uid: uid, alias, content: sanitizeInput(content) });
             setCommentContent("");
             const cs = await listComments(selectedPost.id);
             setComments(cs);
@@ -259,232 +272,312 @@ const PeerSupport = () => {
             toast({ title: "Vote failed", description: e?.message || "", variant: "destructive" });
         }
     }
-    async function report(p, c) {
-        const reason = prompt("Report reason (optional):") || "Inappropriate / harmful content";
+    async function submitEmergencyContact() {
+        const num = emergencyContact.trim();
+        if (!num) return;
+        setLoading(true);
         try {
-            await reportContent({
-                reporter_uid: uid,
-                reason,
-                post_id: p?.id,
-                comment_id: c?.id,
-            });
-            toast({ title: "Reported for review" });
+            await api.post("/api/peer/emergency-contact", { author_uid: uid, alias, contact: sanitizeInput(num) });
+            setEmergencySubmitted(true);
+            toast({ title: "Contact submitted", description: "A support team member will reach out to you shortly." });
         }
         catch (e) {
-            toast({ title: "Report failed", description: e?.message || "", variant: "destructive" });
+            toast({ variant: "destructive", title: "Failed to submit", description: e?.message || "" });
+        }
+        finally {
+            setLoading(false);
         }
     }
     return (<div className="min-h-screen bg-background">
       <Navigation />
 
       <main className="pt-16">
-        <section className="py-6 md:py-8 lg:py-10 bg-gradient-to-br from-primary/8 via-background via-secondary/8 to-accent/5">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="mb-6 flex items-center justify-between">
-              <div>
-                <h1 className="text-3xl sm:text-4xl font-bold tracking-tight flex items-center gap-3">
-                  <MessageCircle className="h-8 w-8 text-primary"/>
-                  Peer Support Platform
+        {/* Hero */}
+        <section className="relative overflow-hidden bg-gradient-to-br from-primary/10 via-background via-secondary/8 to-accent/5">
+          <div className="absolute -top-32 -right-32 h-72 w-72 rounded-full bg-primary/10 blur-3xl" />
+          <div className="absolute -bottom-40 -left-40 h-96 w-96 rounded-full bg-secondary/8 blur-3xl" />
+          <div className="absolute top-1/3 right-1/4 h-32 w-32 rounded-full bg-accent/10 blur-3xl" />
+
+          <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-14">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+              <div className="max-w-2xl">
+                <div className="flex items-center gap-2 mb-3">
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-primary/15">
+                    <Users className="h-4 w-4 text-primary" />
+                  </span>
+                  <span className="text-xs uppercase tracking-[0.2em] font-semibold text-primary/70">Safe Space</span>
+                </div>
+                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight">
+                  Peer Support
+                  <span className="block text-transparent bg-clip-text bg-gradient-to-r from-primary to-secondary">Community</span>
                 </h1>
-                <p className="text-foreground/70 mt-2">
-                  Share experiences, ask for tips, and support each other. Your identity is private. This is a safe,
-                  moderated space.
+                <p className="text-foreground/70 mt-3 text-base leading-relaxed max-w-xl">
+                  Share experiences, ask for tips, and support each other — completely anonymous. Every voice matters here.
                 </p>
+                <div className="flex flex-wrap items-center gap-3 mt-5">
+                  <Button className="gap-2 shadow-lg shadow-primary/20" onClick={() => postContentRef.current?.focus()}>
+                    <Plus className="h-4 w-4" />
+                    Share Something
+                  </Button>
+                  <Button variant="ghost" size="sm" className="gap-1.5 text-foreground/60" onClick={() => navigate("/")}>
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    Home
+                  </Button>
+                </div>
               </div>
-              <div className="text-right flex items-center gap-4">
-                <Button variant="outline" className="gap-2" onClick={() => navigate("/")}>
-                  Home
-                </Button>
-                <div>
-                  <div className="text-xs text-foreground/60">Your anonymous alias</div>
-                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-foreground/5">
-                    <User className="h-4 w-4"/>
-                    <span className="font-semibold">{alias}</span>
+
+              {/* Alias card */}
+              <div className={`rounded-2xl border bg-gradient-to-br ${aliasGrad} backdrop-blur-sm p-4 min-w-48`}>
+                <div className="text-[10px] uppercase tracking-wider text-foreground/50 mb-1">Your anonymous alias</div>
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-background/40 text-foreground">
+                    <User className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-bold">{alias}</p>
+                    <p className="text-[10px] text-foreground/50">Visible to everyone</p>
                   </div>
                 </div>
               </div>
             </div>
+          </div>
+        </section>
 
-            <Tabs defaultValue="All" value={activeCategory} onValueChange={(v) => setActiveCategory(v)}>
-              <TabsList className="flex flex-wrap gap-2">
-                <TabsTrigger value="All">All</TabsTrigger>
-                {CATEGORIES.map((c) => (<TabsTrigger key={c} value={c}>
+        <section className="py-6 md:py-8 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <Tabs defaultValue="All" value={activeCategory} onValueChange={(v) => setActiveCategory(v)}>
+            <div className="mb-6">
+              <TabsList className="w-full sm:w-auto gap-1.5 p-1 bg-background/80 border border-glass-border/30 rounded-2xl flex-wrap">
+                <TabsTrigger value="All" className="rounded-xl data-[state=active]:shadow-sm">All</TabsTrigger>
+                {CATEGORIES.map((c) => (<TabsTrigger key={c} value={c} className="rounded-xl data-[state=active]:shadow-sm">
                     {c}
                   </TabsTrigger>))}
               </TabsList>
+            </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-[1.1fr_minmax(360px,420px)] gap-6 mt-6">
-                {/* Posts column */}
-                <Card className="glass-card">
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <MessageCircle className="h-5 w-5 text-primary"/> Discussions
-                    </CardTitle>
-                    <CardDescription>Browse posts and join the conversation</CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <ScrollArea className="h-[62vh]">
-                      <div className="space-y-4 pr-2">
-                        {posts.length === 0 ? (<p className="text-sm text-foreground/60">No posts yet in this category.</p>) : (posts.map((p) => (<div key={p.id} className="p-4 rounded-xl border border-glass-border/50 bg-background/70 hover:bg-background/90 transition">
-                              <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-2">
-                                  <Badge variant="secondary">{p.category}</Badge>
-                                  <span className="text-xs text-foreground/60">
-                                    {new Date(p.created_at).toLocaleString()}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-2 text-xs text-foreground/60">
-                                  <span>by {p.alias}</span>
-                                  {canManagePost(p) && <Badge className="bg-primary/15 text-primary">Your post</Badge>}
-                                </div>
-                              </div>
+            <div className="grid grid-cols-1 lg:grid-cols-[1.1fr_minmax(360px,420px)] gap-6">
 
-                              {p.crisis && (<div className="mt-2 px-3 py-2 rounded-lg bg-amber-100/60 dark:bg-amber-900/20 border border-amber-300/60 dark:border-amber-800/60 text-amber-800 dark:text-amber-200 flex items-center gap-2">
-                                  <AlertTriangle className="h-4 w-4"/>
-                                  <span>{p.crisisMessage || "If you’re in crisis, please reach out to a helpline. You are not alone."}</span>
-                                </div>)}
+              {/* Posts column */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-semibold flex items-center gap-2">
+                    <MessageCircle className="h-5 w-5 text-primary" />
+                    Discussions
+                  </h2>
+                  <span className="text-xs text-foreground/50">{posts.length} post{posts.length !== 1 ? "s" : ""}</span>
+                </div>
 
-                              {editingPostId === p.id ? (
-                                <div className="mt-3 space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-3">
-                                  <Textarea
-                                    rows={5}
-                                    value={editingPostContent}
-                                    onChange={(e) => setEditingPostContent(e.target.value)}
-                                    className="resize-none"
-                                    placeholder="Update your post..."
-                                  />
-                                  {hasEmergencyLanguage(editingPostContent) && (
-                                    <div className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-800">
-                                      Urgent support options: call local emergency services, 1800-599-0019 in India, or 988 where available.
-                                    </div>
-                                  )}
-                                  <div className="flex justify-end gap-2">
-                                    <Button size="sm" variant="outline" className="gap-1" onClick={cancelEditPost} disabled={loading}>
-                                      <X className="h-4 w-4" />
-                                      Cancel
-                                    </Button>
-                                    <Button size="sm" className="gap-1" onClick={() => saveEditedPost(p)} disabled={loading || !editingPostContent.trim()}>
-                                      <Check className="h-4 w-4" />
-                                      Save
-                                    </Button>
-                                  </div>
-                                </div>
-                              ) : (
-                                <p className="mt-3 text-sm whitespace-pre-wrap">{p.content}</p>
-                              )}
-
-                              <div className="mt-3 flex items-center justify-between">
-                                <div className="flex items-center gap-2">
-                                  <Button size="sm" variant="outline" className="gap-1" onClick={() => vote(p, "up")}>
-                                    <ThumbsUp className="h-4 w-4"/>
-                                    <span className="text-xs">{p.up}</span>
-                                  </Button>
-                                  <Button size="sm" variant="outline" className="gap-1" onClick={() => vote(p, "down")}>
-                                    <ThumbsDown className="h-4 w-4"/>
-                                    <span className="text-xs">{p.down}</span>
-                                  </Button>
-                                  <Button size="sm" variant="outline" className="gap-1" onClick={() => openPost(p)}>
-                                    <MessageCircle className="h-4 w-4"/>
-                                    <span className="text-xs">{p.commentCount ?? 0}</span>
-                                  </Button>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  {canManagePost(p) && editingPostId !== p.id && (
-                                    <>
-                                      <Button size="sm" variant="outline" className="gap-1" onClick={() => startEditPost(p)} disabled={loading}>
-                                        <Pencil className="h-4 w-4" />
-                                        <span className="text-xs">Edit</span>
-                                      </Button>
-                                      <Button size="sm" variant="outline" className="gap-1 text-destructive hover:text-destructive" onClick={() => removePost(p)} disabled={loading}>
-                                        <Trash2 className="h-4 w-4" />
-                                        <span className="text-xs">Delete</span>
-                                      </Button>
-                                    </>
-                                  )}
-                                  {!canManagePost(p) && (
-                                    <Button size="sm" variant="outline" className="gap-1" onClick={() => report(p, undefined)}>
-                                      <Flag className="h-4 w-4"/>
-                                      <span className="text-xs">Report</span>
-                                    </Button>
-                                  )}
-                                </div>
-                              </div>
-
-                              {/* Comments viewer (inline if this is the selected post) */}
-                              {selectedPost?.id === p.id && (<div className="mt-4 rounded-lg border border-glass-border/50 p-3">
-                                  <div className="text-sm font-semibold mb-2">Comments</div>
-                                  <div className="space-y-3">
-                                    {comments.length === 0 ? (<p className="text-xs text-foreground/60">No comments yet. Be the first to reply.</p>) : (comments.map((c) => (<div key={c.id} className="p-2 rounded-lg bg-foreground/5">
-                                          <div className="flex items-center justify-between">
-                                            <div className="text-xs font-semibold">{c.alias}</div>
-                                            <div className="text-[10px] text-foreground/60">
-                                              {new Date(c.created_at).toLocaleString()}
-                                            </div>
-                                          </div>
-                                          {c.crisis && (<div className="mt-1 px-2 py-1 rounded bg-amber-100/60 dark:bg-amber-900/20 text-amber-800 dark:text-amber-200 text-xs flex items-center gap-1">
-                                              <AlertTriangle className="h-3 w-3"/>
-                                              <span>{c.crisisMessage || "If you’re in crisis, please reach out to a helpline."}</span>
-                                            </div>)}
-                                          <div className="text-sm mt-1 whitespace-pre-wrap">{c.content}</div>
-                                          <div className="flex justify-end mt-1">
-                                            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs gap-1" onClick={() => report(undefined, c)}>
-                                              <Flag className="h-3 w-3"/> Report
-                                            </Button>
-                                          </div>
-                                        </div>)))}
-                                  </div>
-                                  <div className="mt-3 flex gap-2">
-                                    <Input value={commentContent} onChange={(e) => setCommentContent(e.target.value)} placeholder="Write a supportive reply..."/>
-                                    <Button size="sm" onClick={submitComment} disabled={loading || !commentContent.trim()}>
-                                      Reply
-                                    </Button>
-                                  </div>
-                                  {hasEmergencyLanguage(commentContent) && (
-                                    <div className="mt-2 rounded-lg bg-red-50 border border-red-200 p-2 text-xs text-red-800">
-                                      Urgent support options: local emergency services, 1800-599-0019 in India, or 988 where available.
-                                    </div>
-                                  )}
-                                </div>)}
-                            </div>)))}
+                <ScrollArea className="h-[65vh] pr-1">
+                  <div className="space-y-3">
+                    {posts.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center py-16 text-center">
+                        <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-foreground/5 mb-3">
+                          <MessageCircle className="h-7 w-7 text-foreground/25" />
+                        </span>
+                        <h3 className="font-semibold text-foreground/60">No posts yet</h3>
+                        <p className="text-sm text-foreground/50 mt-1 max-w-xs">Be the first to share something in this category.</p>
                       </div>
-                    </ScrollArea>
-                  </CardContent>
-                </Card>
+                    ) : (posts.map((p) => {
+                      const pGrad = aliasGradient(p.alias || "");
+                      return (<div key={p.id} className={`group rounded-2xl border bg-background/60 backdrop-blur-sm transition-all hover:shadow-md hover:-translate-y-0.5 duration-200 ${
+                        selectedPost?.id === p.id ? "border-primary/30 shadow-primary/5" : "border-glass-border/40"
+                      }`}>
+                          <div className="p-4 space-y-3">
 
-                {/* New Post panel */}
-                <Card className="glass-card">
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <Plus className="h-5 w-5 text-primary"/> Create a Post
+                            {/* Header */}
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border bg-gradient-to-br ${pGrad} text-[11px] font-bold text-foreground/80`}>
+                                  {(p.alias || "Anon").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-sm font-semibold truncate">{p.alias}</span>
+                                    {canManagePost(p) && <Badge className="h-5 text-[9px] px-1.5 bg-primary/12 text-primary border-primary/20">You</Badge>}
+                                  </div>
+                                  <div className="flex items-center gap-2 text-[10px] text-foreground/50 mt-0.5">
+                                    <span className="capitalize">{p.category}</span>
+                                    <span>&middot;</span>
+                                    <span>{new Date(p.created_at).toLocaleDateString()}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Content / Edit */}
+                            {editingPostId === p.id ? (
+                              <div className="space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-3">
+                                <Textarea rows={5} value={editingPostContent} onChange={(e) => setEditingPostContent(e.target.value)} className="resize-none text-sm" placeholder="Update your post..." />
+                                <div className="flex justify-end gap-2">
+                                  <Button size="sm" variant="outline" className="gap-1 h-8" onClick={cancelEditPost} disabled={loading}>
+                                    <X className="h-3.5 w-3.5" /> Cancel
+                                  </Button>
+                                  <Button size="sm" className="gap-1 h-8" onClick={() => saveEditedPost(p)} disabled={loading || !editingPostContent.trim()}>
+                                    <Check className="h-3.5 w-3.5" /> Save
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="text-sm leading-relaxed whitespace-pre-wrap">{p.content}</p>
+                            )}
+
+                            {/* Actions */}
+                            <div className="flex items-center justify-between pt-1">
+                              <div className="flex items-center gap-1.5">
+                                <button type="button" onClick={() => vote(p, "up")} className="flex items-center gap-1 rounded-lg border border-glass-border/30 px-2.5 py-1.5 text-xs hover:bg-emerald-500/10 hover:border-emerald-500/20 hover:text-emerald-500 transition group/btn">
+                                  <ThumbsUp className="h-3.5 w-3.5 group-hover/btn:scale-110 transition" />
+                                  <span>{p.up || 0}</span>
+                                </button>
+                                <button type="button" onClick={() => vote(p, "down")} className="flex items-center gap-1 rounded-lg border border-glass-border/30 px-2.5 py-1.5 text-xs hover:bg-rose-500/10 hover:border-rose-500/20 hover:text-rose-500 transition group/btn">
+                                  <ThumbsDown className="h-3.5 w-3.5 group-hover/btn:scale-110 transition" />
+                                  <span>{p.down || 0}</span>
+                                </button>
+                                <button type="button" onClick={() => openPost(p)} className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs transition group/btn ${
+                                  selectedPost?.id === p.id ? "bg-primary/10 border-primary/30 text-primary" : "border-glass-border/30 hover:bg-primary/5 hover:border-primary/20"
+                                }`}>
+                                  <MessageCircle className="h-3.5 w-3.5 group-hover/btn:scale-110 transition" />
+                                  <span>{p.commentCount ?? 0}</span>
+                                </button>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                {canManagePost(p) && editingPostId !== p.id && (<>
+                                    <button type="button" onClick={() => startEditPost(p)} disabled={loading} className="flex items-center gap-1 rounded-lg border border-glass-border/30 px-2.5 py-1.5 text-xs hover:bg-blue-500/10 hover:border-blue-500/20 hover:text-blue-500 transition">
+                                      <Pencil className="h-3.5 w-3.5" />
+                                      <span className="hidden sm:inline">Edit</span>
+                                    </button>
+                                    <button type="button" onClick={() => removePost(p)} disabled={loading} className="flex items-center gap-1 rounded-lg border border-glass-border/30 px-2.5 py-1.5 text-xs hover:bg-rose-500/10 hover:border-rose-500/20 hover:text-rose-500 transition">
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                      <span className="hidden sm:inline">Delete</span>
+                                    </button>
+                                  </>)}
+                              </div>
+                            </div>
+
+                            {/* Inline comments */}
+                            {selectedPost?.id === p.id && (<div className="mt-2 pt-3 border-t border-glass-border/30 space-y-3">
+                                <div className="flex items-center gap-2">
+                                  <MessageCircle className="h-4 w-4 text-primary" />
+                                  <span className="text-sm font-semibold">Comments</span>
+                                  <span className="text-xs text-foreground/50">({comments.length})</span>
+                                </div>
+                                <div className="space-y-2.5">
+                                  {comments.length === 0 ? (
+                                    <p className="text-xs text-foreground/50 italic px-1">No comments yet. Be the first to reply.</p>
+                                  ) : (comments.map((c) => {
+                                    const cGrad = aliasGradient(c.alias || "");
+                                    return (<div key={c.id} className="rounded-xl border border-glass-border/30 bg-background/40 p-3">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <div className="flex items-center gap-2">
+                                            <span className={`flex h-6 w-6 items-center justify-center rounded-lg border bg-gradient-to-br ${cGrad} text-[8px] font-bold`}>
+                                              {(c.alias || "Anon").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
+                                            </span>
+                                            <span className="text-xs font-semibold">{c.alias}</span>
+                                          </div>
+                                          <span className="text-[10px] text-foreground/50">{new Date(c.created_at).toLocaleDateString()}</span>
+                                        </div>
+                                        <p className="text-sm mt-1.5 leading-relaxed whitespace-pre-wrap">{c.content}</p>
+                                      </div>);
+                                  }))}
+                                </div>
+                                <div className="flex gap-2">
+                                  <Input value={commentContent} onChange={(e) => setCommentContent(e.target.value)} placeholder="Write a supportive reply..." className="text-sm h-10" />
+                                  <Button size="sm" onClick={submitComment} disabled={loading || !commentContent.trim()} className="gap-1.5 h-10">
+                                    <Send className="h-3.5 w-3.5" />
+                                    Reply
+                                  </Button>
+                                </div>
+                              </div>)}
+                          </div>
+                        </div>);
+                    }))}
+                  </div>
+                </ScrollArea>
+              </div>
+
+              {/* Create Post panel */}
+              <div className="space-y-4">
+                <Card className="glass-card border-primary/10 shadow-md">
+                  <CardHeader className="pb-3">
+                    <CardTitle className="flex items-center gap-2 text-lg">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/12">
+                        <Plus className="h-4 w-4 text-primary" />
+                      </span>
+                      Create a Post
                     </CardTitle>
-                    <CardDescription>Your identity remains anonymous to other users.</CardDescription>
+                    <CardDescription>Your identity stays anonymous.</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
-                    <div className="text-xs text-foreground/60">
-                      Posting as: <span className="font-semibold">{alias}</span>
+                    <div className="flex items-center gap-2 rounded-xl border border-glass-border/30 bg-background/50 px-3 py-2">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-primary/20 to-secondary/20 text-[9px] font-bold">
+                        {alias.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
+                      </span>
+                      <div>
+                        <p className="text-xs font-semibold">{alias}</p>
+                        <p className="text-[10px] text-foreground/50">Posting anonymously</p>
+                      </div>
                     </div>
-                    <Textarea ref={postContentRef} rows={8} value={postContent} onChange={(e) => setPostContent(e.target.value)} placeholder={`Share what's on your mind in ${activeCategory === "All" ? "General Wellness" : activeCategory}...`} className="resize-none"/>
-                    {hasEmergencyLanguage(postContent) && (
-                      <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-800">
-                        Urgent support options: call local emergency services, 1800-599-0019 in India, or 988 where available.
+
+                    <Textarea ref={postContentRef} rows={6} value={postContent} onChange={(e) => setPostContent(e.target.value)}
+                      placeholder={`Share what's on your mind in ${activeCategory === "All" ? "General Wellness" : activeCategory}...`}
+                      className="resize-none text-sm" />
+
+                    {/* Emergency contact input */}
+                    {hasEmergencyLanguage(postContent) && !emergencySubmitted && (
+                      <div className="rounded-xl border border-rose-500/30 bg-gradient-to-br from-rose-500/10 to-rose-500/5 p-4 space-y-3">
+                        <div className="flex items-start gap-2">
+                          <Phone className="h-4 w-4 text-rose-500 shrink-0 mt-0.5" />
+                          <div>
+                            <p className="text-sm font-semibold text-rose-600 dark:text-rose-300">Need someone to talk to?</p>
+                            <p className="text-xs text-rose-500/70 mt-0.5">Share your phone or WhatsApp number. A support team member will reach out.</p>
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <Input value={emergencyContact} onChange={(e) => setEmergencyContact(e.target.value)} placeholder="+91 98765 43210" className="flex-1 h-10 text-sm bg-background/60 border-rose-500/20 focus:border-rose-400/50 text-foreground placeholder:text-foreground/40" />
+                          <Button size="sm" onClick={submitEmergencyContact} disabled={loading || !emergencyContact.trim()} className="h-10 bg-rose-500 hover:bg-rose-600 text-white gap-1.5">
+                            <Send className="h-3.5 w-3.5" />
+                            Send
+                          </Button>
+                        </div>
                       </div>
                     )}
-                    <div className="flex items-center justify-between">
-                      <div className="text-xs text-foreground/60">
-                        Category: <Badge variant="secondary">{activeCategory === "All" ? "General Wellness" : activeCategory}</Badge>
+                    {hasEmergencyLanguage(postContent) && emergencySubmitted && (
+                      <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-3 text-sm text-emerald-600 dark:text-emerald-300 flex items-center gap-2">
+                        <Check className="h-4 w-4" />
+                        Contact submitted. A support team member will reach out shortly.
                       </div>
-                      <Button onClick={submitPost} disabled={loading || !postContent.trim()}>
+                    )}
+
+                    <div className="flex items-center justify-between pt-1">
+                      <Badge variant="secondary" className="text-xs">{activeCategory === "All" ? "General Wellness" : activeCategory}</Badge>
+                      <Button onClick={submitPost} disabled={loading || !postContent.trim()} className="gap-1.5">
+                        <Send className="h-4 w-4" />
                         Post
                       </Button>
                     </div>
-                    <div className="text-[11px] text-foreground/60">
-                      Safety note: If your post mentions crisis terms, we will show a helpline notice and alert moderators to keep everyone safe.
-                    </div>
                   </CardContent>
                 </Card>
+
+                {/* Quick stats */}
+                <div className="rounded-2xl border border-glass-border/30 bg-gradient-to-br from-primary/5 via-secondary/5 to-transparent p-4">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Users className="h-4 w-4 text-secondary" />
+                    <span className="text-sm font-semibold">Community Stats</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    {[
+                      { label: "Posts", value: posts.length, icon: MessageCircle },
+                      { label: "Categories", value: CATEGORIES.length, icon: Users },
+                    ].map((s) => (
+                      <div key={s.label} className="rounded-xl bg-background/50 border border-glass-border/30 p-3 text-center">
+                        <s.icon className="h-4 w-4 mx-auto text-primary/60" />
+                        <p className="text-lg font-bold mt-1">{s.value}</p>
+                        <p className="text-[10px] text-foreground/50">{s.label}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
-            </Tabs>
-          </div>
+            </div>
+          </Tabs>
         </section>
       </main>
 

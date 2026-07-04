@@ -1,7 +1,11 @@
 import Navigation from "@/components/Navigation";
 import Hero from "@/components/Hero";
-import Features from "@/components/Features";
 import WhyMindSupport from "@/components/WhyMindSupport";
+import PlatformFeatures from "@/components/PlatformFeatures";
+import CounsellingSupport from "@/components/CounsellingSupport";
+
+
+import TalkSection from "@/components/TalkSection";
 import HomeFlowingMenu from "@/components/HomeFlowingMenu";
 import HomeSupportFlow, { HomeCounsellors } from "@/components/HomeSupportFlow";
 import CallToAction from "@/components/CallToAction";
@@ -12,9 +16,13 @@ const Index = () => {
       <Hero />
       <HomeCounsellors />
       <WhyMindSupport />
+      <PlatformFeatures />
+
+      <CounsellingSupport />
+
+      <TalkSection />
       <HomeFlowingMenu />
       <HomeSupportFlow />
-      <Features />
       <CallToAction />
       <Footer />
     </div>);

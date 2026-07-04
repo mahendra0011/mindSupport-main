@@ -1,14 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   Brain,
   Eye,
   EyeOff,
+  HeartPulse,
   Loader2,
   LockKeyhole,
   Mail,
+  Shield,
   Sparkles,
+  UserRound,
 } from "lucide-react";
 import Footer from "@/components/Footer";
 import Navigation from "@/components/Navigation";
@@ -24,7 +27,7 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { sanitizeInput } from "@/lib/sanitize";
 
 const MAX_LOGIN_ATTEMPTS = 5;
-const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
+const LOCKOUT_DURATION_MS = 2 * 60 * 1000;
 const ATTEMPT_STORAGE_KEY = "mindsupport_login_attempts";
 
 function getLoginAttempts() {
@@ -75,6 +78,8 @@ const Login = () => {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const formRef = useRef(null);
 
   useEffect(() => {
     if (user) navigate("/dashboard", { replace: true });
@@ -101,7 +106,7 @@ const Login = () => {
       toast({
         variant: "destructive",
         title: "Login failed",
-        description: remaining > 0 ? `${error?.message || "Please try again."} (${remaining} attempt(s) left)` : "Account locked for 15 minutes.",
+        description: remaining > 0 ? `${error?.message || "Please try again."} (${remaining} attempt(s) left)` : "Account locked for 2 minutes.",
       });
     }
   };
@@ -114,6 +119,46 @@ const Login = () => {
     } catch (error) {
       toast({ variant: "destructive", title: "Google login failed", description: error?.message || "Could not start Google login." });
       setGoogleLoading(false);
+    }
+  };
+
+  const fillDemo = async (role) => {
+    if (isLoading || demoLoading) return;
+    resetLoginAttempts();
+
+    let demoEmail = "";
+    let demoPassword = "";
+    if (role === "admin") {
+      demoEmail = "admin@demo.mindsupport.com";
+      demoPassword = "Admin@123";
+    } else if (role === "user") {
+      demoEmail = "user@demo.mindsupport.com";
+      demoPassword = "User@123";
+    } else if (role === "counsellor") {
+      demoEmail = "aisha.mehra@mindsupport.seed";
+      demoPassword = "Counsellor@123";
+    }
+
+    setEmail(demoEmail);
+    setPassword(demoPassword);
+    setDemoLoading(true);
+
+    try {
+      const result = await dispatch(loginUser({ email: sanitizeInput(demoEmail), password: demoPassword })).unwrap();
+      resetLoginAttempts();
+      toast({ title: "Signed in", description: "Opening your secure workspace." });
+      const from = location.state?.from?.pathname || "/dashboard";
+      navigate(from, { replace: true });
+    } catch (error) {
+      const message = error?.response?.data?.error || error?.message || "Could not sign in with demo account.";
+      console.error("[DemoLogin]", message, error);
+      toast({
+        variant: "destructive",
+        title: "Demo login failed",
+        description: message,
+      });
+    } finally {
+      setDemoLoading(false);
     }
   };
 
@@ -148,7 +193,7 @@ const Login = () => {
                 <CardDescription>Use your registered email or username with your password.</CardDescription>
               </CardHeader>
               <CardContent>
-                <form onSubmit={submit} className="space-y-4">
+                <form ref={formRef} onSubmit={submit} className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="email">Email or username</Label>
                     <div className="relative">
@@ -208,42 +253,7 @@ const Login = () => {
                     )}
                   </Button>
 
-                  {/* Demo quick-fill buttons */}
-                  <div className="mt-4 space-y-2">
-                    <p className="text-xs text-foreground/50 font-medium uppercase tracking-wider">Demo quick fill</p>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEmail("admin@demo.mindsupport.com");
-                          setPassword("Admin@123");
-                        }}
-                        className="flex-1 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs font-medium text-primary transition-all hover:bg-primary/10 hover:border-primary/30"
-                      >
-                        Admin
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEmail("user@demo.mindsupport.com");
-                          setPassword("User@123");
-                        }}
-                        className="flex-1 rounded-lg border border-cyan-500/20 bg-cyan-500/5 px-3 py-2 text-xs font-medium text-cyan-400 transition-all hover:bg-cyan-500/10 hover:border-cyan-500/30"
-                      >
-                        User
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEmail("aisha.mehra@mindsupport.seed");
-                          setPassword("Counsellor@123");
-                        }}
-                        className="flex-1 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs font-medium text-amber-400 transition-all hover:bg-amber-500/10 hover:border-amber-500/30"
-                      >
-                        Counsellor
-                      </button>
-                    </div>
-                  </div>
+
                 </form>
 
                 {/* Divider */}
@@ -286,6 +296,45 @@ const Login = () => {
                   )}
                   {googleLoading ? "Connecting..." : "Sign in with Google"}
                 </Button>
+
+                {/* Demo Buttons */}
+                <div className="mt-4 space-y-2">
+                  <p className="text-[11px] text-center font-medium uppercase tracking-wider text-foreground/50">
+                    Demo access
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="gap-1.5 h-9"
+                      disabled={demoLoading || isLoading}
+                      onClick={() => fillDemo("admin")}
+                    >
+                      <Shield className="h-3.5 w-3.5" />
+                      Demo Admin
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="gap-1.5 h-9"
+                      disabled={demoLoading || isLoading}
+                      onClick={() => fillDemo("counsellor")}
+                    >
+                      <HeartPulse className="h-3.5 w-3.5" />
+                      Demo Counsellor
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="gap-1.5 h-9"
+                      disabled={demoLoading || isLoading}
+                      onClick={() => fillDemo("user")}
+                    >
+                      <UserRound className="h-3.5 w-3.5" />
+                      Demo User
+                    </Button>
+                  </div>
+                </div>
 
                 {/* Counsellor Info */}
                 <div className="mt-5 rounded-xl border border-glass-border/40 bg-background/60 p-4 text-sm text-foreground/70">

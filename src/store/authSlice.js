@@ -1,26 +1,40 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
-import { apiFetch, clearSession, getStoredToken, getStoredUser, storeSession, } from "@/lib/api";
+import { api, clearSession, getStoredToken, getStoredUser, getStoredRefreshToken, storeSession, } from "@/lib/api";
+import { sanitizeInput } from "@/lib/sanitize";
+
+function sanitizePayload(payload) {
+    const sanitized = { ...payload };
+    if (sanitized.email) sanitized.email = sanitizeInput(sanitized.email);
+    if (sanitized.name) sanitized.name = sanitizeInput(sanitized.name);
+    if (sanitized.username) sanitized.username = sanitizeInput(sanitized.username);
+    if (sanitized.phone) sanitized.phone = sanitizeInput(sanitized.phone);
+    return sanitized;
+}
+
 const initialState = {
     user: getStoredUser(),
     token: getStoredToken(),
+    refreshToken: getStoredRefreshToken(),
     status: "idle",
     error: null,
 };
 export const loginUser = createAsyncThunk("auth/login", async (payload) => {
-    return apiFetch("/api/auth/login", {
-        method: "POST",
-        body: JSON.stringify(payload),
-    });
+    const { data } = await api.post("/api/auth/login", sanitizePayload(payload));
+    return data;
 });
 export const registerUser = createAsyncThunk("auth/register", async (payload) => {
-    return apiFetch("/api/auth/register", {
-        method: "POST",
-        body: JSON.stringify(payload),
-    });
+    const { data } = await api.post("/api/auth/register", sanitizePayload(payload));
+    return data;
 });
 export const loadCurrentUser = createAsyncThunk("auth/me", async () => {
-    const response = await apiFetch("/api/auth/me");
-    return response.user;
+    const { data } = await api.get("/api/auth/me");
+    return data.user;
+});
+export const refreshUserToken = createAsyncThunk("auth/refresh", async (_, { getState }) => {
+    const { auth: { refreshToken } } = getState();
+    if (!refreshToken) throw new Error("No refresh token");
+    const { data } = await api.post("/api/auth/refresh", { refreshToken });
+    return data;
 });
 const authSlice = createSlice({
     name: "auth",
@@ -29,6 +43,7 @@ const authSlice = createSlice({
         logout(state) {
             state.user = null;
             state.token = null;
+            state.refreshToken = null;
             state.status = "idle";
             state.error = null;
             clearSession();
@@ -36,6 +51,7 @@ const authSlice = createSlice({
         setCredentials(state, action) {
             state.user = action.payload.user;
             state.token = action.payload.token;
+            state.refreshToken = action.payload.refreshToken || state.refreshToken;
             state.error = null;
             storeSession(action.payload);
         },
@@ -50,6 +66,7 @@ const authSlice = createSlice({
             state.status = "succeeded";
             state.user = action.payload.user;
             state.token = action.payload.token;
+            state.refreshToken = action.payload.refreshToken;
             storeSession(action.payload);
         })
             .addCase(loginUser.rejected, (state, action) => {
@@ -64,6 +81,7 @@ const authSlice = createSlice({
             state.status = "succeeded";
             state.user = action.payload.user;
             state.token = action.payload.token;
+            state.refreshToken = action.payload.refreshToken;
             storeSession(action.payload);
         })
             .addCase(registerUser.rejected, (state, action) => {
@@ -82,6 +100,22 @@ const authSlice = createSlice({
             state.status = "failed";
             state.user = null;
             state.token = null;
+            clearSession();
+        })
+            .addCase(refreshUserToken.pending, (state) => {
+            state.status = "loading";
+        })
+            .addCase(refreshUserToken.fulfilled, (state, action) => {
+            state.status = "succeeded";
+            state.token = action.payload.token;
+            state.refreshToken = action.payload.refreshToken;
+            storeSession(action.payload);
+        })
+            .addCase(refreshUserToken.rejected, (state) => {
+            state.status = "failed";
+            state.user = null;
+            state.token = null;
+            state.refreshToken = null;
             clearSession();
         });
     },

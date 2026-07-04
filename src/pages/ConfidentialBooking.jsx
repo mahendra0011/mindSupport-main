@@ -13,38 +13,29 @@ import { useToast } from "@/components/ui/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { CalendarDays, Clock, Shield, User2, CheckCircle2, XCircle, PenLine, Video, Star, EyeOff } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { apiFetch } from "@/lib/api";
-import { useAppSelector } from "@/store/hooks";
-async function api(path, init) {
-    return apiFetch(path, init);
-}
-async function getCounsellors() {
-    try {
-        return await api("/api/counsellors");
-    }
-    catch {
-        return [];
-    }
-}
+import { api } from "@/lib/api";
+import { sanitizeInput } from "@/lib/sanitize";
+import { fetchCounsellors, selectCounsellors, selectCounsellorsStatus } from "@/store/counsellorsSlice";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
 async function getStudentAppointments(studentId) {
     try {
-        return await api(`/api/appointments/my`);
+        const { data } = await api.get(`/api/appointments/my`);
+        return data;
     }
     catch {
         return [];
     }
 }
 async function createAppointment(payload) {
-    return api("/api/appointments", { method: "POST", body: JSON.stringify(payload) });
+    const { data } = await api.post("/api/appointments", payload);
+    return data;
 }
 async function updateAppointment(id, payload) {
-    return api(`/api/appointments/${encodeURIComponent(id)}`, {
-        method: "PUT",
-        body: JSON.stringify(payload),
-    });
+    const { data } = await api.put(`/api/appointments/${encodeURIComponent(id)}`, payload);
+    return data;
 }
 async function deleteAppointment(id) {
-    return api(`/api/appointments/${encodeURIComponent(id)}`, { method: "DELETE" });
+    await api.delete(`/api/appointments/${encodeURIComponent(id)}`);
 }
 const statusColor = {
     pending: "bg-amber-500/15 text-amber-600 border border-amber-500/30",
@@ -81,9 +72,14 @@ function timeNowHM() {
 const ConfidentialBooking = () => {
     const { toast } = useToast();
     const navigate = useNavigate();
+    const dispatch = useAppDispatch();
     const user = useAppSelector((state) => state.auth.user);
+    const counsellorsFromStore = useAppSelector(selectCounsellors);
+    const counsellorsStatus = useAppSelector(selectCounsellorsStatus);
+    const counsellors = useMemo(() => {
+        return [{ id: "first_available", name: "First Available" }, ...counsellorsFromStore];
+    }, [counsellorsFromStore]);
     const [loading, setLoading] = useState(false);
-    const [counsellors, setCounsellors] = useState([]);
     const [appointments, setAppointments] = useState([]);
     // Form state
     const [studentEmail, setStudentEmail] = useState(user?.email || "");
@@ -102,17 +98,10 @@ const ConfidentialBooking = () => {
     const [editDate, setEditDate] = useState(todayYMD());
     const [editTime, setEditTime] = useState(timeNowHM());
     useEffect(() => {
-        let active = true;
-        (async () => {
-            const list = await getCounsellors();
-            if (!active)
-                return;
-            setCounsellors([{ id: "first_available", name: "First Available" }, ...list]);
-        })();
-        return () => {
-            active = false;
-        };
-    }, []);
+        if (counsellorsStatus === "idle") {
+            dispatch(fetchCounsellors());
+        }
+    }, [dispatch, counsellorsStatus]);
     useEffect(() => {
         if (user?.email)
             setStudentEmail(user.email);
@@ -144,14 +133,14 @@ const ConfidentialBooking = () => {
         try {
             const appt = await createAppointment({
                 studentId,
-                studentEmail,
+                studentEmail: sanitizeInput(studentEmail),
                 counsellorId,
                 date,
                 time,
                 mode,
-                concern,
+                concern: sanitizeInput(concern),
                 isAnonymous: anonymousMode,
-                anonymousAlias,
+                anonymousAlias: sanitizeInput(anonymousAlias),
             });
             toast({ title: "Request submitted", description: "Your appointment request has been created." });
             // Refresh list
@@ -184,10 +173,8 @@ const ConfidentialBooking = () => {
     async function submitReview(id) {
         setLoading(true);
         try {
-            await api("/api/reviews", {
-                method: "POST",
-                body: JSON.stringify({ appointmentId: id, ...getReviewForm(id) }),
-            });
+            const reviewForm = getReviewForm(id);
+            await api.post("/api/reviews", { appointmentId: id, ...reviewForm, comment: sanitizeInput(reviewForm.comment) });
             toast({ title: "Review submitted", description: "Thank you. Your feedback helps keep counsellor quality high." });
             setReviewingId(null);
             const list = await getStudentAppointments(studentId);

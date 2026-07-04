@@ -1,7 +1,6 @@
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { LanguageProvider } from "@/contexts/LanguageContext";
@@ -26,9 +25,7 @@ import UserDashboard from "./pages/UserDashboard";
 import CounsellorDashboard from "./pages/CounsellorDashboard";
 import ProtectedRoute from "./components/ProtectedRoute";
 import MotionProvider from "./components/MotionProvider";
-const queryClient = new QueryClient();
-const App = () => (<QueryClientProvider client={queryClient}>
-    <ThemeProvider>
+const App = () => (<ThemeProvider>
       <LanguageProvider>
         <TooltipProvider>
           <Toaster />
@@ -79,6 +76,5 @@ const App = () => (<QueryClientProvider client={queryClient}>
       </BrowserRouter>
     </TooltipProvider>
       </LanguageProvider>
-    </ThemeProvider>
-  </QueryClientProvider>);
+    </ThemeProvider>);
 export default App;

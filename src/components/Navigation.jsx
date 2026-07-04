@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { apiFetch } from "@/lib/api";
 import { closeRealtimeSocket } from "@/lib/socket";
 import { useToast } from "@/components/ui/use-toast";
 import {
@@ -15,17 +14,34 @@ import {
     CreditCard,
     Heart,
     Home,
+    Info,
     LogIn,
     LogOut,
     Menu,
     MessageCircle,
+    Palette,
+    Globe,
+    Phone,
     UserPlus,
     Users,
     X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { logout } from "@/store/authSlice";
+import { fetchNotifications, markNotificationRead, markAllNotificationsRead, selectNotifications, selectUnreadNotificationsCount, selectNotificationsStatus } from "@/store/notificationsSlice";
+import { setMobileMenuOpen, selectMobileMenuOpen } from "@/store/uiSlice";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useThemeContext } from "@/contexts/ThemeContext";
+import { useLanguageContext } from "@/contexts/LanguageContext";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 
 function notificationIcon(type = "") {
     if (type === "emergency") return AlertTriangle;
@@ -63,85 +79,60 @@ function shortTime(value) {
 const NOTIFICATION_HTTP_POLL_MS = 30000;
 
 const Navigation = () => {
-    const [isOpen, setIsOpen] = useState(false);
     const [notificationsOpen, setNotificationsOpen] = useState(false);
-    const [notifications, setNotifications] = useState([]);
-    const [notificationsLoading, setNotificationsLoading] = useState(false);
+    const isOpen = useAppSelector(selectMobileMenuOpen);
     const navigate = useNavigate();
     const dispatch = useAppDispatch();
     const { toast } = useToast();
     const user = useAppSelector((state) => state.auth.user);
-    const unreadNotifications = useMemo(() => notifications.filter((item) => !item.read).length, [notifications]);
+    const notifications = useAppSelector(selectNotifications);
+    const unreadNotifications = useAppSelector(selectUnreadNotificationsCount);
+    const notificationsLoading = useAppSelector(selectNotificationsStatus) === "loading";
+    const { theme, setTheme, themes } = useThemeContext();
+    const { language, setLanguage, languages } = useLanguageContext();
     const navItems = [
         { name: "Home", icon: Home, route: "/" },
-        ...(!user || user?.role === "user" || user?.role === "admin" ? [{ name: "My Wellness", icon: Heart, route: "/wellness" }] : []),
         { name: "Resources", icon: BookOpen, route: "/resources" },
-        ...(!user || user?.role === "user" ? [{ name: "Counselling", icon: Calendar, route: "/counselling" }] : []),
-        ...(!user || user?.role === "user" ? [{ name: "Session Schedule", icon: CalendarClock, route: "/session-schedule" }] : []),
         ...(!user || user?.role === "user" || user?.role === "admin" ? [{ name: "Peer Support", icon: Users, route: "/peer" }] : []),
+        ...(!user || user?.role === "user" ? [{ name: "Find Counsellor", icon: Calendar, route: "/counselling" }] : []),
         ...(user ? [{ name: "Dashboard", icon: BarChart3, route: "/dashboard" }] : []),
+        ...(!user || user?.role === "user" || user?.role === "admin" ? [{ name: "My Wellness", icon: Heart, route: "/wellness" }] : []),
+        { name: "About", icon: Info, route: "/about" },
     ];
 
-    const loadNotifications = useCallback(async ({ silent = false } = {}) => {
-        if (!user) {
-            setNotifications([]);
-            return;
-        }
-        if (!silent) setNotificationsLoading(true);
-        try {
-            const list = await apiFetch("/api/notifications/my");
-            setNotifications(Array.isArray(list) ? list : []);
-        } catch {
-            setNotifications([]);
-        } finally {
-            if (!silent) setNotificationsLoading(false);
-        }
-    }, [user]);
-
     useEffect(() => {
-        if (!user) {
-            setNotifications([]);
-            return undefined;
-        }
-        void loadNotifications();
+        if (!user) return undefined;
+        dispatch(fetchNotifications());
         const timer = window.setInterval(() => {
-            void loadNotifications({ silent: true });
+            dispatch(fetchNotifications());
         }, NOTIFICATION_HTTP_POLL_MS);
         return () => window.clearInterval(timer);
-    }, [loadNotifications, user]);
+    }, [dispatch, user]);
 
-    const markNotificationRead = async (notification, shouldNavigate = false) => {
+    const handleMarkRead = async (notification, shouldNavigate = false) => {
         if (!notification?.id) return;
-        try {
-            const updated = notification.read ? notification : await apiFetch(`/api/notifications/${notification.id}/read`, { method: "PATCH" });
-            setNotifications((current) => current.map((item) => (item.id === notification.id ? { ...item, ...updated, read: true } : item)));
-        } catch {
-            setNotifications((current) => current.map((item) => (item.id === notification.id ? { ...item, read: true } : item)));
+        if (!notification.read) {
+            dispatch(markNotificationRead(notification.id));
         }
         if (shouldNavigate) {
             setNotificationsOpen(false);
-            setIsOpen(false);
+            dispatch(setMobileMenuOpen(false));
             navigate(notificationRoute(user, notification));
         }
     };
 
-    const markAllRead = async () => {
-        const unread = notifications.filter((item) => !item.read);
-        if (unread.length === 0) return;
-        await Promise.all(unread.map((item) => markNotificationRead(item)));
+    const handleMarkAllRead = () => {
+        dispatch(markAllNotificationsRead());
         toast({ title: "Notifications marked read" });
     };
 
     const toggleNotifications = () => {
-        const nextOpen = !notificationsOpen;
-        setNotificationsOpen(nextOpen);
-        if (nextOpen) loadNotifications();
+        setNotificationsOpen((prev) => !prev);
     };
 
     const signOut = () => {
         closeRealtimeSocket();
         dispatch(logout());
-        setNotifications([]);
         setNotificationsOpen(false);
         navigate("/login");
     };
@@ -164,6 +155,59 @@ const Navigation = () => {
                   <span className="text-sm font-medium whitespace-nowrap">{item.name}</span>
                 </a>))}
             </div>
+          </div>
+
+          {/* 24/7 Support */}
+          <div className="hidden xl:flex items-center ml-auto">
+            <a href="tel:18005990019" className="flex items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition-all mr-3 whitespace-nowrap">
+              <Phone className="h-3.5 w-3.5" />
+              <span>24/7 Support: 1800-599-0019</span>
+            </a>
+          </div>
+
+          {/* Theme & Language Selectors */}
+          <div className="hidden xl:flex items-center gap-1.5 ml-1">
+            {/* Theme Selector */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-10 w-10 rounded-xl" aria-label="Select Theme">
+                  <Palette className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wider text-foreground/60">Theme</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
+                  {themes.map((t) => (
+                    <DropdownMenuRadioItem key={t.id} value={t.id} className="cursor-pointer">
+                      <span className="mr-2">{t.icon}</span>
+                      {t.label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            {/* Language Selector */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-10 w-10 rounded-xl" aria-label="Select Language">
+                  <Globe className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wider text-foreground/60">Language</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuRadioGroup value={language} onValueChange={setLanguage}>
+                  {languages.map((l) => (
+                    <DropdownMenuRadioItem key={l.code} value={l.code} className="cursor-pointer">
+                      <span className="mr-2 text-sm">{l.nativeName}</span>
+                      <span className="text-foreground/60 text-xs">({l.name})</span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
 
           {/* CTAs */}
@@ -189,8 +233,8 @@ const Navigation = () => {
                     notifications={notifications}
                     loading={notificationsLoading}
                     unreadCount={unreadNotifications}
-                    onMarkAllRead={markAllRead}
-                    onOpenNotification={(notification) => markNotificationRead(notification, true)}
+                    onMarkAllRead={handleMarkAllRead}
+                    onOpenNotification={(notification) => handleMarkRead(notification, true)}
                   />
                 )}
               </div>
@@ -212,7 +256,7 @@ const Navigation = () => {
 
           {/* Mobile menu button */}
           <div className="xl:hidden">
-            <Button variant="ghost" size="sm" onClick={() => setIsOpen(!isOpen)} className="text-foreground">
+            <Button variant="ghost" size="sm" onClick={() => dispatch(setMobileMenuOpen(!isOpen))} className="text-foreground">
               {isOpen ? <X className="h-6 w-6"/> : <Menu className="h-6 w-6"/>}
             </Button>
           </div>
@@ -221,10 +265,57 @@ const Navigation = () => {
         {/* Mobile Navigation */}
         {isOpen && (<div className="xl:hidden">
             <div className="px-2 pt-2 pb-3 space-y-1 bg-glass/90 backdrop-blur-xl rounded-lg mt-2 border border-glass-border/30">
-              {navItems.map((item) => (<a key={item.name} href={item.route} className="flex items-center space-x-2 block px-3 py-2 rounded-md text-foreground/80 hover:text-foreground hover:bg-glass/50" onClick={(e) => { e.preventDefault(); setIsOpen(false); navigate(item.route); }}>
+              {navItems.map((item) => (<a key={item.name} href={item.route} className="flex items-center space-x-2 block px-3 py-2 rounded-md text-foreground/80 hover:text-foreground hover:bg-glass/50" onClick={(e) => { e.preventDefault(); dispatch(setMobileMenuOpen(false)); navigate(item.route); }}>
                   <item.icon className="h-4 w-4"/>
                   <span>{item.name}</span>
                 </a>))}
+              <a href="tel:18005990019" className="flex items-center gap-2 rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2.5 text-sm font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition-all">
+                <Phone className="h-4 w-4" />
+                <span>24/7 Support: 1800-599-0019</span>
+              </a>
+              {/* Mobile Theme & Language */}
+              <div className="flex gap-2 pt-2">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="flex-1">
+                      <Palette className="h-4 w-4 mr-2" />
+                      <span className="truncate">{themes.find((t) => t.id === theme)?.label || "Theme"}</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-48">
+                    <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wider text-foreground/60">Theme</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuRadioGroup value={theme} onValueChange={(val) => { setTheme(val); dispatch(setMobileMenuOpen(false)); }}>
+                      {themes.map((t) => (
+                        <DropdownMenuRadioItem key={t.id} value={t.id} className="cursor-pointer">
+                          <span className="mr-2">{t.icon}</span>
+                          {t.label}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="flex-1">
+                      <Globe className="h-4 w-4 mr-2" />
+                      <span className="truncate">{languages.find((l) => l.code === language)?.name || "Language"}</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-48">
+                    <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wider text-foreground/60">Language</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuRadioGroup value={language} onValueChange={(val) => { setLanguage(val); dispatch(setMobileMenuOpen(false)); }}>
+                      {languages.map((l) => (
+                        <DropdownMenuRadioItem key={l.code} value={l.code} className="cursor-pointer">
+                          <span className="mr-2 text-sm">{l.nativeName}</span>
+                          <span className="text-foreground/60 text-xs">({l.name})</span>
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
               <div className="pt-2 space-y-2">
                 {user ? (<>
                   <Button onClick={toggleNotifications} variant="outline" className="w-full justify-between">
@@ -240,20 +331,20 @@ const Navigation = () => {
                       notifications={notifications}
                       loading={notificationsLoading}
                       unreadCount={unreadNotifications}
-                      onMarkAllRead={markAllRead}
-                      onOpenNotification={(notification) => markNotificationRead(notification, true)}
+                      onMarkAllRead={handleMarkAllRead}
+                      onOpenNotification={(notification) => handleMarkRead(notification, true)}
                     />
                   )}
-                  <Button onClick={() => { setIsOpen(false); signOut(); }} variant="outline" className="w-full">
+                  <Button onClick={() => { dispatch(setMobileMenuOpen(false)); signOut(); }} variant="outline" className="w-full">
                     <LogOut className="h-4 w-4 mr-2"/>
                     <span className="text-sm font-semibold tracking-wide">Logout</span>
                   </Button>
                 </>) : (<>
-                  <Button onClick={() => { setIsOpen(false); navigate("/login"); }} variant="outline" className="w-full">
+                  <Button onClick={() => { dispatch(setMobileMenuOpen(false)); navigate("/login"); }} variant="outline" className="w-full">
                     <LogIn className="h-4 w-4 mr-2"/>
                     <span className="text-sm font-semibold tracking-wide">Login</span>
                   </Button>
-                  <Button onClick={() => { setIsOpen(false); navigate("/signup"); }} className="w-full">
+                  <Button onClick={() => { dispatch(setMobileMenuOpen(false)); navigate("/signup"); }} className="w-full">
                     <UserPlus className="h-4 w-4 mr-2"/>
                     <span className="text-sm font-semibold tracking-wide">Create Account</span>
                   </Button>

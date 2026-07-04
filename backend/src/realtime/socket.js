@@ -13,8 +13,17 @@ export function createRealtimeServer(httpServer) {
 
   io.use(async (socket, next) => {
     try {
+      const cookieHeader = socket.handshake.headers?.cookie || "";
+      const cookies = Object.fromEntries(
+        cookieHeader.split(";").filter(Boolean).map((c) => {
+          const [key, ...val] = c.trim().split("=");
+          return [key, val.join("=")];
+        })
+      );
       const token =
-        socket.handshake.auth?.token || String(socket.handshake.headers.authorization || "").replace(/^Bearer\s+/i, "");
+        socket.handshake.auth?.token
+        || String(socket.handshake.headers.authorization || "").replace(/^Bearer\s+/i, "")
+        || cookies.token || "";
       if (!token) {
         next(new Error("Authentication required"));
         return;

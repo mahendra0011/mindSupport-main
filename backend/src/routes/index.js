@@ -12,6 +12,8 @@ import { registerPeerRoutes } from "./peer.routes.js";
 import { registerWellnessRoutes } from "./wellness.routes.js";
 import { registerAnalyticsRoutes } from "./analytics.routes.js";
 import { registerUploadRoutes } from "./upload.routes.js";
+import { registerGoalRoutes } from "./goals.routes.js";
+import { registerTreatmentRoutes } from "./treatment.routes.js";
 
 export function registerRoutes(app, context) {
   registerAuthRoutes(app, context);
@@ -28,4 +30,6 @@ export function registerRoutes(app, context) {
   registerWellnessRoutes(app, context);
   registerAnalyticsRoutes(app, context);
   registerUploadRoutes(app, context);
+  registerGoalRoutes(app, context);
+  registerTreatmentRoutes(app, context);
 }

@@ -1,27 +1,26 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { Loader2, CheckCircle2, XCircle } from "lucide-react";
 import { useAppDispatch } from "@/store/hooks";
 import { storeSession } from "@/lib/api";
 import { loadCurrentUser } from "@/store/authSlice";
 
+function parseHash(hash) {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  return {
+    token: params.get("token"),
+    refreshToken: params.get("refreshToken"),
+  };
+}
+
 const GoogleAuthSuccess = () => {
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
-  const [status, setStatus] = useState("loading"); // loading | success | error
+  const [status, setStatus] = useState("loading");
   const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
-    const token = searchParams.get("token");
-    const refreshToken = searchParams.get("refreshToken");
-    const error = searchParams.get("error");
-
-    if (error) {
-      setStatus("error");
-      setErrorMessage(error === "google_auth_failed" ? "Google authentication failed. Please try again." : "Authentication error occurred.");
-      return;
-    }
+    const { token, refreshToken } = parseHash(window.location.hash);
 
     if (!token) {
       setStatus("error");
@@ -29,7 +28,6 @@ const GoogleAuthSuccess = () => {
       return;
     }
 
-    // Store the token temporarily, then load full user info from backend
     try {
       storeSession({ token, refreshToken: refreshToken || undefined, user: { id: "", name: "", email: "", role: "" } });
     } catch (err) {
@@ -38,7 +36,6 @@ const GoogleAuthSuccess = () => {
       return;
     }
 
-    // Fetch full user from backend
     dispatch(loadCurrentUser())
       .unwrap()
       .then((user) => {
@@ -51,7 +48,7 @@ const GoogleAuthSuccess = () => {
         setStatus("error");
         setErrorMessage(err?.message || "Failed to load user profile. Please try logging in again.");
       });
-  }, [searchParams, navigate, dispatch]);
+  }, [navigate, dispatch]);
 
   return (
     <div className="min-h-screen bg-background flex items-center justify-center">
